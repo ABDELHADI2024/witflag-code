@@ -55,3 +55,26 @@ export async function gitCheckpoint(workspace,executable,{signal=AbortSignal.tim
  if((await run(['rev-parse','HEAD'])).trim()!==head)throw Error('HEAD changed during checkpoint');
  return {root,head,clean:entries.length===0,entries};
 }
+
+export async function restoreCheckpointFile(workspace,executable,{checkpoint,path,expectedHash,approve,signal=AbortSignal.timeout(120000),audit}={}){
+ const {createHash}=await import('node:crypto');
+ const {workspaceTools}=await import('./workspace.mjs');
+ const {replaceWorkspaceFile}=await import('./replace.mjs');
+ const {root,run}=await gitHost(workspace,executable,{signal,audit});
+ if(!checkpoint?.clean||checkpoint.root!==root||! /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(checkpoint.head))throw Error('Clean matching checkpoint required');
+ if(typeof path!=='string'||!path||path.includes(':')||path.includes('\\')||path.startsWith('/')||path.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Invalid checkpoint path');
+ if(typeof approve!=='function'||! /^[a-f0-9]{64}$/.test(expectedHash))throw Error('Explicit approval and expected hash required');
+ const tools=await workspaceTools(root,{audit});
+ const hash=text=>createHash('sha256').update(text).digest('hex');
+ const current=await tools.read(path,signal);
+ if(!current||hash(current)!==expectedHash)throw Error('Restore conflict');
+ const head=(await run(['rev-parse','HEAD'])).trim();
+ if(head!==checkpoint.head)throw Error('Checkpoint HEAD changed');
+ const original=await run(['show',checkpoint.head+':'+path]);
+ if(original.includes('\0')||original.includes('\ufffd')||Buffer.byteLength(original)>262144)throw Error('Unsupported checkpoint content');
+ if(original===current)throw Error('No restoration needed');
+ if(!await approve({path,before:current,after:original,checkpoint:checkpoint.head}))throw Error('Restore denied');
+ signal.throwIfAborted();
+ if((await run(['rev-parse','HEAD'])).trim()!==head||await tools.read(path,signal)!==current)throw Error('Restore conflict');
+ return replaceWorkspaceFile(root,path,current,original,{approved:true,signal,audit});
+}
