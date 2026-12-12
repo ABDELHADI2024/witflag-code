@@ -1,0 +1,114 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PassThrough, Writable } from 'node:stream';
+import { runInterface, wrapText } from '../src/interface.mjs';
+
+function fakeTTY() {
+  const input = new PassThrough();
+  input.isTTY = true; input.setRawMode = () => {};
+  let output = '';
+  const out = new Writable({
+    write(c, e, cb) { output += c.toString(); cb(); },
+  });
+  out.isTTY = true; out.columns = 80; out.rows = 24;
+  return { input, out, text: () => output };
+}
+
+async function waitFor(fn, label) {
+  for (let i = 0; i < 200; i++) {
+    if (fn()) return;
+    await new Promise(r => setTimeout(r, 10));
+  }
+  throw Error('timeout waiting for ' + label);
+}
+
+test('wrapText wraps long lines', () => {
+  assert.deepEqual(wrapText('aaa bbb ccc', 7), ['aaa bbb', 'ccc']);
+});
+
+test('fullscreen interface chats with streaming and exits on /exit', async () => {
+  const { input, out, text } = fakeTTY();
+  const seen = [];
+  const run = runInterface({
+    provider: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b',
+    input, output: out,
+    request: async r => { seen.push(r.prompt); r.onText('REA'); r.onText('DY'); return { inputTokens: 3, outputTokens: 1 }; },
+  });
+  await waitFor(() => text().includes('WITFLAG CODE'), 'header');
+  input.write('hello\r');
+  await waitFor(() => text().includes('READY'), 'streamed answer');
+  assert.deepEqual(seen, ['hello']);
+  assert.match(text(), /› you/);
+  input.write('/exit\r');
+  await run;
+});
+
+test('masked login stores the secret without ever rendering it', async () => {
+  const { input, out, text } = fakeTTY();
+  let stored = null;
+  const run = runInterface({
+    provider: 'nvidia', model: 'm', input, output: out,
+    storeSecret: async (p, s) => { stored = { p, s }; },
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG CODE'), 'header');
+  input.write('/login nvidia\r');
+  await waitFor(() => text().includes('masked'), 'login prompt');
+  input.write('nvapi-supersecret-42\r');
+  await waitFor(() => stored, 'secret stored');
+  assert.equal(stored.p, 'nvidia');
+  assert.equal(stored.s, 'nvapi-supersecret-42');
+  assert.ok(!text().includes('nvapi-supersecret-42'), 'secret must never be rendered');
+  assert.ok(!text().includes('supersecret'), 'secret fragment must never be rendered');
+  input.write('/exit\r');
+  await run;
+});
+
+test('code mode shows the diff and applies only after keyboard approval', async () => {
+  const { input, out, text } = fakeTTY();
+  for (const [key, word] of [['y', 'APPLIED'], ['n', 'REFUSED']]) {
+    const run = runInterface({
+      provider: 'nvidia', model: 'm', workspace: '.', allowRead: true, allowWrite: true,
+      input, output: out,
+      request: async () => { throw Error('agent injected'); },
+      agent: async opts => {
+        const ok = await opts.approveEdit({ path: 'calc.mjs', before: 'return a - b;', after: 'return a + b;' });
+        opts.onText(ok ? 'APPLIED' : 'REFUSED');
+        return { status: ok ? 'applied' : 'denied' };
+      },
+    });
+    await waitFor(() => text().includes('WITFLAG CODE'), 'header');
+    input.write('/code Corrige calc\r');
+    await waitFor(() => text().includes('Apply this edit?'), 'approval prompt');
+    assert.match(text(), /return a \+ b/);
+    input.write(key);
+    await waitFor(() => text().includes(word), word);
+    input.write('/exit\r');
+    await run;
+    // fresh streams would be cleaner; reuse works because alt-screen exit is only bytes
+    input.removeAllListeners();
+  }
+});
+
+test('model picker selects with arrow keys', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    discover: async () => ({ models: ['m1', 'm2', 'm3'] }),
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG CODE'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('Select model'), 'picker');
+  input.write('\x1b[B');
+  input.write('\r');
+  await waitFor(() => text().includes('Model: m2'), 'selected model');
+  input.write('/exit\r');
+  await run;
+});
+
+test('refuses a non-TTY terminal', async () => {
+  const { input, out } = fakeTTY();
+  input.isTTY = false;
+  await assert.rejects(runInterface({ provider: 'nvidia', model: 'm', input, output: out }), /Interactive terminal/);
+});

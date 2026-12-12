@@ -68,19 +68,76 @@ $env:NVIDIA_API_KEY = "nvapi-..."
 Sans clé : échec propre (`Set NVIDIA_API_KEY in your environment or
 configure a secure credential vault`) — revenir au §3.
 
-## 5. Première tâche de code (terminal interactif requis)
+## 5. Interface complète (terminal plein écran, type OpenCode)
 
-Dans le dépôt à corriger, terminal **interactif** ouvert :
+```powershell
+& "$prefix\witflag.cmd" tui --provider nvidia --model nvidia/nemotron-3.5-bolt-e4b --workspace . --allow-read --allow-write
+```
+
+Terminal **interactif** requis (refus propre hors TTY). L'écran affiche
+en permanence le statut (provider/modèle, workspace, session, tours),
+les messages avec réponses en streaming, et la ligne de saisie en bas.
+
+| Touche / commande | Effet |
+|---|---|
+| texte + Entrée | envoyer au modèle (réponse en streaming) |
+| `/login nvidia` | saisie **masquée** de la clé, stockée au coffre (Entrée = valider, Échap = annuler) |
+| `/models` | sélecteur de modèle (↑↓ + Entrée) |
+| `/model ID`, `/provider NOM ID` | changer de modèle/provider (hors session persistante) |
+| `/status`, `/providers`, `/help`, `/clear` | informations / effacer |
+| `/code TÂCHE` | lancer l'agent de code sur le workspace (voir §6) |
+| `Ctrl-C` | annuler la requête en cours ; sur invite vide : quitter |
+| `Échap` | annuler sélecteur/saisie/approbation en cours |
+
+Note d'amorçage : la TUI exige un `--model` au lancement. Sur une
+machine sans clé, lancez avec l'ID d'exemple du §4, faites
+`/login nvidia` dans l'interface, puis `/models` pour choisir un ID
+découvert sur votre compte.
+
+## 6. Première tâche de code (dans l'interface, ou en ligne de commande)
+
+Dans l'interface ouverte sur le dépôt à corriger (§5), tapez :
+
+```text
+/code Corrige le test en échec
+```
+
+ou, en ligne de commande directe (terminal interactif requis) :
 
 ```powershell
 & "$prefix\witflag.cmd" code "Corrige le test en échec" --provider nvidia --model nvidia/nemotron-3.5-bolt-e4b --workspace . --allow-read --allow-write
 ```
 
-L'agent lit les fichiers, propose chaque modification, et attend
-votre réponse explicite `[y/N]` avant d'écrire : tapez `y` pour
-appliquer, `N` (défaut, Entrée seule) pour refuser. Le test du dépôt
-démo de la recette LOT-03 est passé de `0 pass / 1 fail` à
-`1 pass / 0 fail` par ce parcours (diff au rapport LOT-03).
+L'agent lit les fichiers, le **diff s'affiche à l'écran**, et chaque
+modification attend votre réponse explicite avant d'écrire : tapez
+`y` pour appliquer, `N` (défaut, Entrée seule, ou Échap) pour refuser.
+Le test du dépôt démo de la recette LOT-03 est passé de
+`0 pass / 1 fail` à `1 pass / 0 fail` par ce parcours
+(diff au rapport LOT-03).
+
+## 7. Tester sur un profil sans clé préexistante (sans toucher son coffre)
+
+Le coffre Windows vit dans `%LocalAppData%\WitflagCLI\*.dpapi`. Pour
+recetter une première installation **sans** la clé de son compte
+habituel, deux méthodes :
+
+- **Compte/session Windows séparé** (méthode recommandée) : le nouveau
+  profil n'a aucun fichier `.dpapi`.
+- **Redirection temporaire du dossier connu** (avancé) : le coffre suit
+  `[Environment]::GetFolderPath('LocalApplicationData')`, donc
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders`
+  valeur `Local AppData`. Testée en recette : pointer cette valeur vers
+  un dossier de profil de test pendant le test, puis la **restaurer
+  avant de fermer** (un `finally` PowerShell, ou la commande de
+  restauration ci-dessous si la fenêtre est fermée brutalement).
+  Vérifier avant/après que le `.dpapi` habituel est inchangé
+  (`Get-FileHash`) et que `auth status` affiche `configured:false`
+  dans le profil de test.
+
+```powershell
+# restauration d'urgence (valeur d'origine habituelle)
+Set-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -Name 'Local AppData' -Value "$env:USERPROFILE\AppData\Local" -Type ExpandString
+```
 
 ## Dépannage express
 
@@ -89,4 +146,6 @@ démo de la recette LOT-03 est passé de `0 pass / 1 fail` à
 | `doctor` FAIL | Node.js < 22.18 ou absent du PATH | Installer Node LTS ≥ 22.18, rouvrir le terminal |
 | `Set NVIDIA_API_KEY…` | Aucune clé (ni env, ni coffre) | §3 (env ou `auth login nvidia`) |
 | `GitHub …` / quota | Hors périmètre NVIDIA | Voir `witflag --help` (`quota`, `github`, `mission`) |
-| `code` refuse de démarrer | Terminal non interactif (pipe) | Ouvrir un vrai terminal Windows |
+| `code` / `tui` refuse de démarrer | Terminal non interactif (pipe) | Ouvrir un vrai terminal Windows |
+| `tui` exige `--model` au lancement | Aucun modèle courant avant découverte (qui exige une clé) | Lancer avec l'ID d'exemple du §4, puis `/login nvidia` + `/models` dans l'interface |
+| Clé du compte habituel détectée en test | Profil non isolé (coffre lu dans `%LocalAppData%\WitflagCLI`) | §7 : profil Windows séparé ou redirection temporaire restaurée |

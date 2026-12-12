@@ -1,9 +1,35 @@
-# Checkpoint — 2026-12-12 (session 6, LOT-03)
+# Checkpoint — 2026-12-12 (session 8, interface TUI)
 
 Dépôt : ABDELHADI2024/witflag-code
-Branche : `docs/premiere-version-guide` (guide première version)
+Branche : `feat/tui-interface-opencode` (interface plein écran type
+OpenCode, empilée sur `docs/premiere-version-guide`, PR #5)
 Base : `fdee649` — LOT-05 (PR #1), LOT-01 (PR #2), LOT-02 (PR #3),
 LOT-03 Nemotron (PR #4) intégrés sur `main` (CI verte sur `fdee649`).
+
+## Interface TUI plein écran (session 8)
+
+- `apps/cli/src/interface.mjs` : écran alternatif, barre de statut
+  (provider/modèle, workspace, session, tours), messages défilants,
+  streaming en direct, saisie fixe éditée (historique ↑↓, Ctrl-A/E/U),
+  aide `/help`, `/status`, `/providers`, `/clear`, `/exit`.
+- Sélecteur de modèles (`/models`, ↑↓ + Entrée), `/model`, `/provider`
+  (bloqués en session persistante, comme le chat ligne).
+- `/login PROVIDER` : saisie masquée dans l'interface, validation par
+  `validCredential`, stockage au coffre natif, secret jamais rendu.
+- `/code TÂCHE` : `inspectAgent` (via `auditedInspect` côté bin,
+  quota/audit) avec `renderDiff` affiché et approbation `y/N` au
+  clavier dans l'interface ; exige `--workspace --allow-read
+  --allow-write` au lancement de la TUI. Création de fichier aussi
+  approuvée dans l'interface ; terminal/browser/MCP non exposés.
+- `witflag tui` en TTY réel route vers l'interface ; hors TTY, le chat
+  ligne existant reste le comportement (tests historiques inchangés).
+- Tests : `interface.test.mjs` (6 tests, faux TTY) verts ; racine
+  514 pass / 5 skipped / 0 fail, workspace CLI 119 / 5 / 0, typecheck,
+  doctor et packaging verts en local.
+- Guide `PREMIERE-VERSION.md` corrigé : lancement TUI (§5), tâche de
+  code dans l'interface (§6), profil de test sans clé préexistante
+  (§7, redirection temporaire du dossier connu `Local AppData` +
+  restauration), amorçage `--model` avant découverte.
 
 ## Première version testable (session 7)
 
