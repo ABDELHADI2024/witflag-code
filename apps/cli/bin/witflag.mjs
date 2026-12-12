@@ -74,20 +74,23 @@ try {
   }
   const auditedOperation=async(tool,run)=>{if(!values['audit-db'])return run();const {openAudit,auditOperation}=await import('../src/audit.mjs');const ledger=openAudit(values['audit-db']);try{return await auditOperation(ledger.record,tool,true,run);}finally{ledger.close();}};
   const auditedInspect=async opts=>{opts={...opts,initialContext:values['initial-context']===true,memoryDatabase:values['allow-memory']?values['memory-db']:undefined};if(!values['audit-db'])return inspectAgent(opts);const {openAudit}=await import('../src/audit.mjs');const ledger=openAudit(values['audit-db']);try{return await inspectAgent({...opts,audit:ledger.record});}finally{ledger.close();}};
+  const auditDenied=async tool=>{if(!values['audit-db'])return;const {openAudit}=await import('../src/audit.mjs');const {randomUUID}=await import('node:crypto');const ledger=openAudit(values['audit-db']);try{await ledger.record({id:randomUUID(),actor:'cli',toolId:tool,status:'denied',costMicros:0});}finally{ledger.close();}};
   if(Boolean(values['usage-db'])!==Boolean(values['usage-scope']))throw Error('Provide both usage options');
   const rates=values['rates-file']?JSON.parse(readFileSync(values['rates-file'],'utf8')):null;
   if(rates&&!values['usage-db'])throw Error('Rates require usage database');
   const trackedRequest=async opts=>{
     const rate=rates?.[opts.provider]?.[opts.model];
     if(rate!==undefined&&(!rate||!['inputMicrosPerMillion','outputMicrosPerMillion'].every(k=>Number.isSafeInteger(rate[k])&&rate[k]>=0&&rate[k]<=1000000000000)))throw Error('Invalid model rates');
-    let usage;
-    if(values['quota-db']){
-      const {openQuota}=await import('../src/quota.mjs');
-      const q=openQuota(values['quota-db']);
-      try{const id=q.reserve(values['quota-id'],Number(values['reserve-tokens']));usage=await ask(opts);if(!usage)throw Error('Missing usage; reservation retained');const settlement=q.settle(id,usage.inputTokens+usage.outputTokens);if(settlement.overrun)throw Error('Quota reservation exceeded');}finally{q.close();}
-    }else usage=await ask(opts);
-    if(values['usage-db']){const {usageRecorder}=await import('../src/usage.mjs');const recorder=usageRecorder(values['usage-db'],values['usage-scope'],values.session??positionals[0],rate);try{recorder.record(opts.provider,opts.model,usage);}finally{recorder.close();}}
-    return usage;
+    return await auditedOperation('provider.request',async()=>{
+      let usage;
+      if(values['quota-db']){
+        const {openQuota,runWithReservation}=await import('../src/quota.mjs');
+        const q=openQuota(values['quota-db']);
+        try{usage=await runWithReservation(q,values['quota-id'],Number(values['reserve-tokens']),()=>ask(opts));}finally{q.close();}
+      }else usage=await ask(opts);
+      if(values['usage-db']){const {usageRecorder}=await import('../src/usage.mjs');const recorder=usageRecorder(values['usage-db'],values['usage-scope'],values.session??positionals[0],rate);try{recorder.record(opts.provider,opts.model,usage);}finally{recorder.close();}}
+      return usage;
+    });
   };
   if(values['quota-db']&&(!values['quota-id']||!['quota','ask','chat','tui','inspect','code','team'].includes(positionals[0])))throw Error('Unsupported quota command or missing quota ID');
   if(!values['quota-db']&&(values['quota-id']||values['reserve-tokens']))throw Error('Quota database required');
@@ -105,7 +108,7 @@ try {
     try{console.log(JSON.stringify(positionals[1]==='checkpoint'?{id:store.save(snapshot),...snapshot}:store.list(snapshot.root),null,2));}finally{store.close();}
   }
   else if(positionals[0]==='git'&&positionals[1]==='commit'){
-    if(positionals.length!==3||!values.workspace||!values['git-executable']||!values['allow-write']||!values['allow-read']||!process.stdin.isTTY||!process.stdout.isTTY)throw Error('Git commit requires message, workspace, executable, read/write consent and interactive terminal');
+    if(positionals.length!==3||!values.workspace||!values['git-executable']||!values['allow-write']||!values['allow-read']||!process.stdin.isTTY||!process.stdout.isTTY){await auditDenied('native.git.commit');throw Error('Git commit requires message, workspace, executable, read/write consent and interactive terminal');}
     const {commitGit}=await import('../src/git.mjs');
     const {createInterface}=await import('node:readline/promises');
     const rl=createInterface({input:process.stdin,output:process.stdout});
@@ -113,7 +116,7 @@ try {
     try{console.log(JSON.stringify(await auditedOperation('native.git.commit',()=>commitGit(values.workspace,values['git-executable'],{message:positionals[2],signal,approve:async p=>{console.log(JSON.stringify(p));return confirmAction(rl,'Commit exactly these staged changes?',{signal});}}))));}finally{rl.close();}
   }
   else if(positionals[0]==='git'&&positionals[1]==='restore'){
-    if(positionals.length!==3||!values.workspace||!values['git-executable']||!values['checkpoint-db']||!values.checkpoint||!values['expected-hash']||!values['allow-write']||!values['allow-read']||!process.stdin.isTTY||!process.stdout.isTTY)throw Error('Git restore requires file, workspace, executable, checkpoint DB/ID, expected hash, read/write consent and interactive terminal');
+    if(positionals.length!==3||!values.workspace||!values['git-executable']||!values['checkpoint-db']||!values.checkpoint||!values['expected-hash']||!values['allow-write']||!values['allow-read']||!process.stdin.isTTY||!process.stdout.isTTY){await auditDenied('native.git.restore');throw Error('Git restore requires file, workspace, executable, checkpoint DB/ID, expected hash, read/write consent and interactive terminal');}
     const {restoreCheckpointFile}=await import('../src/git.mjs');
     const {openGitCheckpoints}=await import('../src/git-checkpoints.mjs');
     const {createInterface}=await import('node:readline/promises');
@@ -185,7 +188,7 @@ try {
     const {openAudit}=await import('../src/audit.mjs');const ledger=openAudit(values['audit-db']);try{console.log(JSON.stringify(ledger.list(),null,2));}finally{ledger.close();}
   }
   else if(positionals[0]==='terminal' && positionals[1]==='run' && positionals.length>=3){
-    if(!values.workspace||!values['allow-terminal'])throw Error('Explicit workspace and --allow-terminal required; command runs with local user privileges');
+    if(!values.workspace||!values['allow-terminal']){await auditDenied('native.terminal.run');throw Error('Explicit workspace and --allow-terminal required; command runs with local user privileges');}
     const {terminalRun}=await import('../src/terminal.mjs');
     const controller=new AbortController();const cancel=()=>controller.abort();process.once('SIGINT',cancel);
     let ledger;try{if(values['audit-db']){const {openAudit}=await import('../src/audit.mjs');ledger=openAudit(values['audit-db']);}const result=await terminalRun(values.workspace,positionals[2],positionals.slice(3),{approved:true,audit:ledger?.record,signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});console.log(JSON.stringify(result));process.exitCode=result.exitCode===0&&!result.timedOut?0:1;}finally{try{ledger?.close();}finally{process.removeListener('SIGINT',cancel);}}
@@ -201,17 +204,17 @@ try {
     const signal=AbortSignal.timeout(30000);
     let result;
     if(action==='restore' && args.length===4){
-      if(!values.workspace||!values['allow-write'])throw Error('Explicit workspace and --allow-write required');
+      if(!values.workspace||!values['allow-write']){await audit({id:(await import('node:crypto')).randomUUID(),actor:'cli',toolId:'native.files.restore',status:'denied',costMicros:0});throw Error('Explicit workspace and --allow-write required');}
       const {restoreWorkspaceFile}=await import('../src/restore.mjs');
       result=await restoreWorkspaceFile(values.workspace,...args,{approved:true,signal,audit});
     }
     else if(action==='replace' && args.length===3){
-      if(!values.workspace||!values['allow-write'])throw Error('Explicit workspace and --allow-write required');
+      if(!values.workspace||!values['allow-write']){await audit({id:(await import('node:crypto')).randomUUID(),actor:'cli',toolId:'native.files.replace',status:'denied',costMicros:0});throw Error('Explicit workspace and --allow-write required');}
       const {replaceWorkspaceFile}=await import('../src/replace.mjs');
       result=await replaceWorkspaceFile(values.workspace,...args,{approved:true,signal,audit});
     }
     else if(action==='create' && args.length===2){
-      if(!values.workspace||!values['allow-write'])throw Error('Explicit workspace and --allow-write required');
+      if(!values.workspace||!values['allow-write']){await audit({id:(await import('node:crypto')).randomUUID(),actor:'cli',toolId:'native.files.create',status:'denied',costMicros:0});throw Error('Explicit workspace and --allow-write required');}
       const {createWorkspaceFile}=await import('../src/create.mjs');
       result=await createWorkspaceFile(values.workspace,args[0],args[1],{approved:true,signal,audit});
     }

@@ -10,6 +10,20 @@ export function openQuota(path){
  reserve(scope,tokens){if(!amount(tokens))throw Error('Invalid reservation');return tx(()=>{const now=Date.now();if(db.prepare('UPDATE cli_quota SET remaining=remaining-? WHERE id=? AND start<=? AND end>? AND remaining>=?').run(tokens,scope,now,now,tokens).changes!==1)throw Error('Quota unavailable or exhausted');const id=randomUUID();db.prepare('INSERT INTO cli_quota_reservation VALUES(?,?,?,0)').run(id,scope,tokens);return id;});},
  settle(id,actual){if(!Number.isSafeInteger(actual)||actual<0)throw Error('Invalid usage');return tx(()=>{const r=db.prepare('SELECT * FROM cli_quota_reservation WHERE id=? AND settled=0').get(id);if(!r)throw Error('Unknown or settled reservation');db.prepare('UPDATE cli_quota SET remaining=remaining+? WHERE id=?').run(r.tokens-actual,r.scope);db.prepare('UPDATE cli_quota_reservation SET settled=1 WHERE id=?').run(id);return {overrun:actual>r.tokens};});},
  status(id){return db.prepare('SELECT * FROM cli_quota WHERE id=?').get(id);},
- close(){db.close();}
+  close(){db.close();}
  };
+}
+// Reserve -> run -> settle. If the provider call throws, the reservation is
+// released (settle with 0 actual usage) and the original error propagates:
+// a failed request must not permanently drain the quota. If the call returns
+// without usage information, the reservation is retained (fail-closed: usage
+// cannot be accounted) and an error is thrown, preserving prior behaviour.
+export async function runWithReservation(quota,scope,tokens,run){
+ const id=quota.reserve(scope,tokens);
+ let usage;
+ try{usage=await run();}catch(e){try{quota.settle(id,0);}catch{}throw e;}
+ if(!usage)throw Error('Missing usage; reservation retained');
+ const settlement=quota.settle(id,usage.inputTokens+usage.outputTokens);
+ if(settlement.overrun)throw Error('Quota reservation exceeded');
+ return usage;
 }

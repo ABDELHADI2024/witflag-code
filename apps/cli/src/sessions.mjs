@@ -3,8 +3,8 @@ import {configureDatabase} from '../../../packages/persistence/src/sqlite.ts';
 import {ensureSchema} from '../../../packages/persistence/src/migrate.ts';
 import {providerCatalog} from './provider-catalog.mjs';
 export function openSessions(path){
- const db=new DatabaseSync(path);
- try{configureDatabase(db);ensureSchema(db,'cli_sessions',1,'CREATE TABLE cli_sessions(id TEXT PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, history TEXT NOT NULL)');}catch(e){db.close();throw e;}
+ let db;
+ try{db=new DatabaseSync(path);configureDatabase(db);ensureSchema(db,'cli_sessions',1,'CREATE TABLE cli_sessions(id TEXT PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, history TEXT NOT NULL)');}catch{try{db?.close();}catch{}throw Error('Invalid session database');}
  const validate=(id,provider,model,history)=>{
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!Object.hasOwn(providerCatalog,provider)||!/^[A-Za-z0-9._:-]{1,128}$/.test(model)||!Array.isArray(history)||history.length>126||history.length%2||history.some((m,i)=>!m||m.role!==(i%2?'assistant':'user')||typeof m.content!=='string')||Buffer.byteLength(JSON.stringify(history))>4000000)throw Error('Invalid session');
  };
