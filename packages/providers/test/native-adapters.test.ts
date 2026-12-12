@@ -57,3 +57,47 @@ test("all native adapters reject invalid requests identically",async()=>{
   const blocked=createAnthropicProvider({id:"anthropic",endpoint:"https://api.example.test/v1/messages",policy:denying,modelIds:["m"],getKey:async()=>"k",authorize:async()=>true});
   await assert.rejects(run(blocked,{modelId:"m",messages:[{role:"user",content:"hi"}],signal:new AbortController().signal}),/Provider request denied/);
 });
+const toolHistory=(result:string)=>[
+ {role:"user",content:"Read it"},
+ {role:"assistant",content:"",toolCalls:[{id:"call_1",name:"read_file",argumentsJson:'{"name":"x.txt"}'}]},
+ {role:"tool",toolCallId:"call_1",content:result},
+];
+test("Gemini wraps non-object tool results so functionResponse.response is always a Struct",async()=>{
+ const seen:any[]=[];
+ const provider=createGeminiProvider({id:"gemini",endpoint:"https://api.example.test/v1beta",policy,modelIds:["m"],getKey:async()=>"k",authorize:async()=>true,transport:async(_u,init)=>{seen.push(JSON.parse(String(init?.body)));return new Response(sse([{candidates:[{content:{parts:[{text:"ok"}]},finishReason:"STOP"}]}]),{headers:{"content-type":"text/event-stream"}});}});
+ const run=async(messages:any[])=>{for await(const _ of provider.stream({modelId:"m",messages,signal:new AbortController().signal})){};};
+ await run(toolHistory(JSON.stringify("raw file content")));
+ assert.deepEqual(seen.at(-1).contents.at(-1).parts[0].functionResponse.response,{content:"raw file content"});
+ await run(toolHistory(JSON.stringify({matches:[]})));
+ assert.deepEqual(seen.at(-1).contents.at(-1).parts[0].functionResponse.response,{matches:[]});
+ await run(toolHistory(JSON.stringify([1,2])));
+ assert.deepEqual(seen.at(-1).contents.at(-1).parts[0].functionResponse.response,{content:[1,2]});
+ await run(toolHistory("not json at all"));
+ assert.deepEqual(seen.at(-1).contents.at(-1).parts[0].functionResponse.response,{content:"not json at all"});
+ assert.equal(seen.at(-1).contents[1].parts[0].functionCall.id,"call_1");
+});
+test("Anthropic encodes tool history as tool_use/tool_result with matching ids",async()=>{
+ let sent:any;
+ const provider=createAnthropicProvider({id:"anthropic",endpoint:"https://api.example.test/v1/messages",policy,modelIds:["m"],getKey:async()=>"k",authorize:async()=>true,transport:async(_u,init)=>{sent=JSON.parse(String(init?.body));return new Response(sse([{type:"message_start",message:{usage:{input_tokens:1}}},{type:"message_delta",usage:{output_tokens:1}},{type:"message_stop"}]),{headers:{"content-type":"text/event-stream"}});}});
+ for await(const _ of provider.stream({modelId:"m",messages:[{role:"system",content:"SYS"},...toolHistory(JSON.stringify("raw"))],signal:new AbortController().signal})){}
+ assert.equal(sent.system,"SYS");
+ assert.deepEqual(sent.messages[1].content[0],{type:"tool_use",id:"call_1",name:"read_file",input:{name:"x.txt"}});
+ assert.deepEqual(sent.messages[2],{role:"user",content:[{type:"tool_result",tool_use_id:"call_1",content:JSON.stringify("raw")}]});
+});
+test("Compatible stream requires the [DONE] terminator and honours mid-stream abort",async()=>{
+ const cut=createCompatibleProvider({id:"openai",endpoint:"https://api.example.test/v1/chat/completions",policy,modelIds:["m"],getKey:async()=>"k",authorize:async()=>true,transport:async()=>new Response(sse([{choices:[{delta:{content:"hi"},finish_reason:"stop"}]}]),{headers:{"content-type":"text/event-stream"}})});
+ await assert.rejects((async()=>{for await(const _ of cut.stream({modelId:"m",messages:[{role:"user",content:"hi"}],signal:new AbortController().signal})){};})(),/Incomplete stream/);
+ const ctl=new AbortController();
+ const body=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(sse([{choices:[{delta:{content:"hi"}}]}])));ctl.signal.addEventListener("abort",()=>c.error(ctl.signal.reason),{once:true});}});
+ const live=createCompatibleProvider({id:"openai",endpoint:"https://api.example.test/v1/chat/completions",policy,modelIds:["m"],getKey:async()=>"k",authorize:async()=>true,transport:async()=>new Response(body,{headers:{"content-type":"text/event-stream"}})});
+ const pending=(async()=>{for await(const _ of live.stream({modelId:"m",messages:[{role:"user",content:"hi"}],signal:ctl.signal})){};})();
+ setTimeout(()=>ctl.abort(),30);
+ await assert.rejects(pending,(e:any)=>e?.name==="AbortError");
+});
+test("Compatible encodes tool history as tool_calls/tool_call_id with matching ids",async()=>{
+ let sent:any;
+ const provider=createCompatibleProvider({id:"openai",endpoint:"https://api.example.test/v1/chat/completions",policy,modelIds:["m"],getKey:async()=>"k",authorize:async()=>true,transport:async(_u,init)=>{sent=JSON.parse(String(init?.body));return new Response(sse([{choices:[{delta:{content:"ok"}}]}])+"data: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});}});
+ for await(const _ of provider.stream({modelId:"m",messages:toolHistory(JSON.stringify("raw")),signal:new AbortController().signal})){}
+ assert.deepEqual(sent.messages[1].tool_calls,[{id:"call_1",type:"function",function:{name:"read_file",arguments:'{"name":"x.txt"}'}}]);
+ assert.deepEqual(sent.messages[2],{role:"tool",content:JSON.stringify("raw"),tool_call_id:"call_1"});
+});
