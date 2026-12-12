@@ -31,6 +31,26 @@ LOT-03 Nemotron (PR #4) intégrés sur `main` (CI verte sur `fdee649`).
   (§7, redirection temporaire du dossier connu `Local AppData` +
   restauration), amorçage `--model` avant découverte.
 
+## Recette réelle dans l'interface (session 8, suite)
+
+Profil de test isolé (§7 du guide), paquet/code de la branche `feat/tui-interface-opencode` :
+
+- `/models` sans clé : repli sur les candidats vérifiés locaux
+  (IDs **préfixés** live : `nvidia/nemotron-3.5-bolt-e4b`,
+  `nvidia/nemotron-3-ultra-550b-a55b`, etc. — les noms nus de
+  `candidateModels` échouent contre l'API, corrigé) ; choix d'un
+  modèle sans credential stocké → demande de clé masquée immédiate.
+- Clé de test saisie à l'écran dans le profil isolé : stockée au
+  coffre du profil, découverte live ensuite = 33 modèles ;
+  `ask` → `READY` sur `bolt-e4b` **et** `ultra-550b-a55b` préfixé.
+- `/code …` sur le dépôt démo `calc.mjs` : `find_context` →
+  `read_file` → diff affiché → approbation `y` au clavier →
+  `return a - b;` remplacé par `return a + b;`.
+  Test avant `0 pass / 1 fail` (exit 1) → après `1 pass / 0 fail`
+  (exit 0), diff et logs conservés avec la recette.
+- Coffre habituel préservé : SHA-256 de `nvidia.dpapi` inchangé
+  avant/après (`217E99FF…DF45`), registre `Local AppData` restauré.
+
 ## Première version testable (session 7)
 
 - Paquet de revue : artefact CI `witflag-cli-preview-windows-latest`

@@ -82,7 +82,7 @@ les messages avec réponses en streaming, et la ligne de saisie en bas.
 |---|---|
 | texte + Entrée | envoyer au modèle (réponse en streaming) |
 | `/login nvidia` | saisie **masquée** de la clé, stockée au coffre (Entrée = valider, Échap = annuler) |
-| `/models` | sélecteur de modèle (↑↓ + Entrée) |
+| `/models` | sélecteur de modèle (taper pour filtrer, ↑↓ + Entrée) ; sans clé stockée, les candidats vérifiés locaux s'affichent et le choix déclenche la saisie masquée de la clé |
 | `/model ID`, `/provider NOM ID` | changer de modèle/provider (hors session persistante) |
 | `/status`, `/providers`, `/help`, `/clear` | informations / effacer |
 | `/code TÂCHE` | lancer l'agent de code sur le workspace (voir §6) |
