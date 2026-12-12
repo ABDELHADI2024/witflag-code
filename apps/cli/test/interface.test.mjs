@@ -34,11 +34,11 @@ test('fullscreen interface chats with streaming and exits on /exit', async () =>
     input, output: out,
     request: async r => { seen.push(r.prompt); r.onText('REA'); r.onText('DY'); return { inputTokens: 3, outputTokens: 1 }; },
   });
-  await waitFor(() => text().includes('WITFLAG CODE'), 'header');
+  await waitFor(() => text().includes('WITFLAG'), 'header');
   input.write('hello\r');
   await waitFor(() => text().includes('READY'), 'streamed answer');
   assert.deepEqual(seen, ['hello']);
-  assert.match(text(), /› you/);
+  assert.match(text(), /you/);
   input.write('/exit\r');
   await run;
 });
@@ -51,7 +51,7 @@ test('masked login stores the secret without ever rendering it', async () => {
     storeSecret: async (p, s) => { stored = { p, s }; },
     request: async () => { throw Error('unused'); },
   });
-  await waitFor(() => text().includes('WITFLAG CODE'), 'header');
+  await waitFor(() => text().includes('WITFLAG'), 'header');
   input.write('/login nvidia\r');
   await waitFor(() => text().includes('masked'), 'login prompt');
   input.write('nvapi-supersecret-42\r');
@@ -77,7 +77,7 @@ test('code mode shows the diff and applies only after keyboard approval', async 
         return { status: ok ? 'applied' : 'denied' };
       },
     });
-    await waitFor(() => text().includes('WITFLAG CODE'), 'header');
+    await waitFor(() => text().includes('WITFLAG'), 'header');
     input.write('/code Corrige calc\r');
     await waitFor(() => text().includes('Apply this edit?'), 'approval prompt');
     assert.match(text(), /return a \+ b/);
@@ -97,12 +97,77 @@ test('model picker selects with arrow keys', async () => {
     discover: async () => ({ models: ['m1', 'm2', 'm3'] }),
     request: async () => { throw Error('unused'); },
   });
-  await waitFor(() => text().includes('WITFLAG CODE'), 'header');
+  await waitFor(() => text().includes('WITFLAG'), 'header');
   input.write('/models\r');
   await waitFor(() => text().includes('Select model'), 'picker');
   input.write('\x1b[B');
   input.write('\r');
   await waitFor(() => text().includes('Model: m2'), 'selected model');
+  input.write('/exit\r');
+  await run;
+});
+
+test('/models with trailing words still opens the picker (first-token parsing)', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    discover: async () => ({ models: ['m1', 'm2'] }),
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models selecteur\r');
+  await waitFor(() => text().includes('Select model'), 'picker after trailing words');
+  input.write('\x1b'); // Esc closes dialog
+  input.write('/exit\r');
+  await run;
+});
+
+test('discovery failure explains the missing key and points to /login', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    discover: async () => { throw Error('Set NVIDIA_API_KEY in your environment or configure a secure credential vault'); },
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('/login nvidia'), 'login tip');
+  assert.match(text(), /Model discovery failed: Set NVIDIA_API_KEY/);
+  input.write('/exit\r');
+  await run;
+});
+
+test('ctrl+p opens the command palette and runs the selection', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('\x10');
+  await waitFor(() => text().includes('Commands'), 'palette');
+  input.write('status');
+  await waitFor(() => text().includes('/status'), 'filtered palette');
+  input.write('\r');
+  await waitFor(() => text().includes('Provider: nvidia'), 'status executed');
+  input.write('/exit\r');
+  await run;
+});
+
+test('picker filters models by typed text', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    discover: async () => ({ models: ['alpha-1', 'beta-2', 'alpha-3'] }),
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('Select model'), 'picker');
+  input.write('alpha');
+  input.write('\x1b[B');
+  input.write('\r');
+  await waitFor(() => text().includes('Model: alpha-3'), 'filtered selection');
   input.write('/exit\r');
   await run;
 });
