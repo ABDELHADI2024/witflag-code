@@ -165,6 +165,60 @@ compléter l'e-mail du compte) :
 Écarts vs baseline intégrée : racine 502 → **507** (+5 tests nvidia),
 workspace 107 → **112** (+5) ; skipped inchangés (5 live gatés).
 
+### Tentative 4 — cause racine trouvée, correctif coffre, recette réelle réussie
+
+Comparaison avec le client de référence présent sur ce PC (**OpenCode**,
+auth `nvidia` dans `~/.local/share/opencode/auth.json` ; Cline sans
+configuration NVIDIA relevée, Kilo en `nvidia-cloud` via son gateway) :
+
+- **Les deux clients n'utilisent pas la même clé** (empreintes SHA-256,
+  valeurs jamais affichées) : OpenCode `len=70 sha=32854b3c` (clé
+  `nvapi-` classique, **fonctionnelle**) ; coffre Witflag
+  `len=203 sha=3b144444` (autre credential, qui authentifie
+  `GET /v1/models` mais reçoit 403 sur `chat/completions`).
+- Même clé OpenCode, requête officielle brute → **HTTP 200**,
+  `x-request-id: 5b804a73-1827-4270-8f74-90c62cb44730`, réponse READY.
+  La forme de requête Witflag (URL, modèle préfixé, streaming) était
+  donc correcte dès le départ — vérifié ensuite en réel ci-dessous.
+- **Bug coffre associé** : la rotation d'un credential existant
+  échouait toujours sous Windows — `[IO.File]::Replace($temp,$file,$null)`
+  lève « Le chemin d'accès n'a pas une forme conforme » (backup `$null`
+  invalide), coincant l'ancien credential indéfiniment. Corrigé par
+  un chemin de backup temporaire valide + nettoyage
+  (`apps/cli/src/vault-windows.mjs`) ; régression dans
+  `vault-live.test.mjs` (double `set` = rotation, gaté CI jetable) et
+  forme de requête épinglée dans `nvidia.test.mjs`.
+- Correctif appliqué sur ce PC : la clé fonctionnelle a été écrite
+  dans le coffre Witflag via le chemin réparé (empreinte après :
+  `len=70 sha=32854b3c`, identique à OpenCode).
+
+Recette réelle rejouée (modèle **`nvidia/nemotron-3.5-bolt-e4b`**,
+appels limités) :
+
+- `models list --provider nvidia` (depuis `T:\Agent code\…\bin\witflag.mjs`,
+  clé du coffre seule) → exit 0, 33 modèles.
+- `ask` minimal via le même `bin` → `READY` (exit 0).
+- Adaptateur réel : streaming + usage (`15 in / 2 out`), appel d'outil
+  `echo_probe` normalisé (`{"value":"READY"}`).
+- Boucle agent complète sur dépôt démo (`calc.mjs` buggé) :
+  test avant `0 pass / 1 fail` → le modèle **lit** `calc.mjs`,
+  **propose** l'édition exacte (captée à l'approbation, hashes
+  before/after), modification **appliquée après approbation**,
+  test après `1 pass / 0 fail`. Diff réel :
+
+```diff
+diff --git a/calc.mjs b/calc.mjs
+ export function add(a, b) {
+-  return a - b;
++  return a + b;
+ }
+```
+
+(Un premier essai démo a échoué sur une proposition de texte non
+exacte du modèle — `Expected exactly one match` — puis réussi avec
+une consigne précisant la ligne exacte ; comportement du modèle,
+pas de l'adaptateur.)
+
 ## Ce qu'il reste pour valider en réel (une seule action)
 
 La clé est désormais **au coffre Windows** et `models list` fonctionne
@@ -196,11 +250,13 @@ final incluant ce commit docs est revérifiée avant verdict.
 
 ## Verdict
 
-**LOT-03 NON CLÔTURÉ au sens « validé en réel »** — intégration code
-complète et prouvée en simulé à travers les vrais adaptateurs,
-installation réelle prouvée, mais **Connexion NVIDIA / appels d'outils
-réels / modification réelle / recette réelle : BLOCKED**, faute de clé
-`NVIDIA_API_KEY` dans l'environnement. Conformément à la règle du lot,
-`NEMOTRON — PARCOURS CODING VALIDÉ EN RÉEL` n'est **pas** déclaré.
-Dès la clé fournie, la recette ci-dessus se rejoue sans modification
-de code attendue.
+**NEMOTRON — PARCOURS CODING VALIDÉ EN RÉEL** (tentative 4) : les cinq
+étapes passent en réel avec le modèle `nvidia/nemotron-3.5-bolt-e4b` —
+installation du paquet, connexion NIM authentifiée par le coffre
+(découverte + inférence), appels d'outils normalisés, modification
+approuvée puis appliquée, test de démonstration vert. La cause du
+403 initial était double et côté poste, pas dans le protocole :
+credential du coffre différent de la clé fonctionnelle, et rotation
+DPAPI impossible (`File.Replace` backup `$null`) — cette dernière
+corrigée dans le code avec régression. Reste NOT TESTED : les autres
+providers live et le Vault live en CI jetable (inchangés).

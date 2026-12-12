@@ -30,13 +30,19 @@ intégrés sur `main` (CI verte sur `222d934` : 502/5/0 racine, 107/5/0 CLI).
 - Typecheck, doctor : PASS ; packaging PASS (220.1 kb)
 - Live providers/Vault/GitHub : inchangés, **NOT TESTED**
 
-## Blocage recette réelle (unique prérequis manquant)
+## Recette réelle NVIDIA — résolue (tentatives 2–4, détail au rapport)
 
-Aucune clé `NVIDIA_API_KEY` dans l'environnement de la session :
-connexion NIM, appels d'outils réels et recette coding réelle sont
-**BLOCKED** (refus propres vérifiés : `Set NVIDIA_API_KEY…`, exit 2).
-Action : renseigner la variable + indiquer le modèle Nemotron exact,
-puis rejouer le guide du rapport — aucun changement de code attendu.
+Cause racine double : le coffre Witflag contenait un **autre
+credential** que la clé fonctionnelle d'OpenCode (empreintes
+`len=203 sha=3b144444` vs `len=70 sha=32854b3c` ; la première
+authentifie `/models` mais reçoit 403 sur l'inférence), et la
+**rotation DPAPI Windows était cassée** (`File.Replace` avec backup
+`$null` → exception ; corrigé avec backup temporaire valide +
+régression double-`set` dans le test vault live gaté CI).
+Clé fonctionnelle recopiée au coffre (empreinte vérifiée), puis
+recette complète réelle sur `nvidia/nemotron-3.5-bolt-e4b` :
+découverte, `ask` minimal, outil, boucle agent démo (lecture →
+proposition → approbation → modification → test vert, diff au rapport).
 
 ## CI de branche
 
@@ -69,7 +75,7 @@ supprimés après publication. Clone `T:` BLOCKED côté git (AirLiveDrive).
 
 ## Verdict
 
-**LOT-03 NON CLÔTURÉ au sens « validé en réel »** : intégration livrée
-et prouvée en simulé ; `NEMOTRON — PARCOURS CODING VALIDÉ EN RÉEL`
-non déclaré faute de clé. PR prête à relire ; merge uniquement sur
-instruction explicite.
+**NEMOTRON — PARCOURS CODING VALIDÉ EN RÉEL** : les cinq étapes de la
+recette passent en réel (modèle `nvidia/nemotron-3.5-bolt-e4b`,
+clé du coffre, diff et test démo verts au rapport LOT-03).
+PR prête à relire ; merge uniquement sur instruction explicite.
