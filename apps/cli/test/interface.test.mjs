@@ -122,7 +122,7 @@ test('/models with trailing words still opens the picker (first-token parsing)',
   await run;
 });
 
-test('discovery failure explains the missing key and points to /login', async () => {
+test('without a key, /models shows verified nvidia candidates instead of failing', async () => {
   const { input, out, text } = fakeTTY();
   const run = runInterface({
     provider: 'nvidia', model: 'm1', input, output: out,
@@ -131,8 +131,26 @@ test('discovery failure explains the missing key and points to /login', async ()
   });
   await waitFor(() => text().includes('WITFLAG'), 'header');
   input.write('/models\r');
-  await waitFor(() => text().includes('/login nvidia'), 'login tip');
-  assert.match(text(), /Model discovery failed: Set NVIDIA_API_KEY/);
+  await waitFor(() => text().includes('Select model'), 'fallback picker');
+  assert.match(text(), /nemotron-3\.5-bolt-e4b/);
+  assert.match(text(), /Showing verified nvidia candidates/);
+  input.write('\r'); // select highlighted (bolt is first; none matches m1 so idx 0)
+  await waitFor(() => text().includes('Model: nvidia/nemotron-3.5-bolt-e4b'), 'fallback selection');
+  input.write('/exit\r');
+  await run;
+});
+
+test('discovery failure explains the missing key and points to /login', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'openai', model: 'm1', input, output: out,
+    discover: async () => { throw Error('Set OPENAI_API_KEY in your environment or configure a secure credential vault'); },
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('/login openai'), 'login tip');
+  assert.match(text(), /Model discovery failed: Set OPENAI_API_KEY/);
   input.write('/exit\r');
   await run;
 });

@@ -318,7 +318,21 @@ export async function runInterface({
         if (!state.picker.length) say('error', 'No models returned');
       } catch (e) {
         const why = clear(e?.message ?? 'Model discovery failed');
-        say('error', `Model discovery failed: ${why}\nTip: if this profile has no key yet, run /login ${state.provider} first, then /models again.`);
+        // No credential yet: discovery cannot run, but the verified model
+        // candidates for this provider are known locally (same spirit as
+        // OpenCode's bundled model catalog). Show them so the picker still
+        // displays a list; /login refreshes it with the live catalog.
+        const FALLBACK = {
+          nvidia: ['nvidia/nemotron-3.5-bolt-e4b', 'nemotron-3-ultra-550b-a55b', 'nemotron-3.5-super-vl-120b-a12b', 'kimi-k3.1-pro', 'minimax-m3.1-flash', 'laguna-xs-2.1'],
+        };
+        if (FALLBACK[state.provider] && /credential|API_KEY|vault/i.test(why)) {
+          say('system', `Live discovery unavailable (${why}). Showing verified ${state.provider} candidates — run /login ${state.provider} for the full live list.`);
+          state.picker = FALLBACK[state.provider]; state.filter = '';
+          state.pickerIdx = Math.max(0, state.picker.indexOf(state.model));
+          state.mode = 'picker';
+        } else {
+          say('error', `Model discovery failed: ${why}\nTip: if this profile has no key yet, run /login ${state.provider} first, then /models again.`);
+        }
       }
       finally { state.active = null; state.busy = false; state.status = 'Ready'; render(); }
       return;
