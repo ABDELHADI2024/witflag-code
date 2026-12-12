@@ -88,6 +88,31 @@ diff --git a/calc.mjs b/calc.mjs
 
 Tests démo : avant `0 pass / 1 fail` (exit 1) → après `1 pass / 0 fail` (exit 0).
 
+### Tentative 2 — clé au coffre Windows, même PC (reprise réelle)
+
+À la demande de l'utilisateur (« la clé est déjà dans le coffre »),
+recette rejouée depuis `T:\Agent code\witflag-code2\apps\cli\bin\witflag.mjs` :
+
+- `models list --provider nvidia` → **exit 0, 33 modèles** (clé résolue
+  depuis le Vault, jamais affichée ; aucun `NVIDIA_API_KEY` en
+  environnement). Nemotron disponibles, IDs exacts :
+  `nvidia/nemotron-3.5-bolt-e4b`, `nvidia/nemotron-3-ultra-550b-a55b`,
+  `nvidia/nemotron-3.5-lightning-30b-a3b`,
+  `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`,
+  `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+- Inférence réelle, 2 appels limités :
+  `nvidia/nemotron-3.5-bolt-e4b` → `ProviderFailure: permission` (403) ;
+  `nvidia/nemotron-3-ultra-550b-a55b` → `ProviderFailure: permission` (403).
+- Diagnostic discriminant (session 6, inchangé) : `fetch` brut hors
+  Witflag avec la même clé → `HTTP 403 {"title":"Forbidden","detail":"Authorization failed"}`.
+  La clé authentifie le listing mais n'a pas le droit d'inférence
+  `chat/completions` sur ce compte — blocage côté compte NVIDIA,
+  pas dans l'adaptateur (5 modèles / 2 familles testés en session 6).
+- Parcours démo réel (lecture → proposition → approbation →
+  modification → test vert) : **non exécuté**, le modèle ne répond pas ;
+  aucun diff réel ni résultat avant/après réel à rapporter. La preuve
+  simulée de la section précédente reste la seule couverture du parcours.
+
 ## Validation exécutée (sur la branche)
 
 | Commande | Résultat |
@@ -103,9 +128,12 @@ workspace 107 → **112** (+5) ; skipped inchangés (5 live gatés).
 
 ## Ce qu'il reste pour valider en réel (une seule action)
 
-Renseigner **`NVIDIA_API_KEY`** dans l'environnement et indiquer le
-**modèle Nemotron exact** (de préférence celui retourné par
-`witflag models list --provider nvidia`), puis relancer :
+La clé est désormais **au coffre Windows** et `models list` fonctionne
+(tentative 2 ci-dessus) : le prérequis restant n'est plus la clé mais
+le **droit d'inférence du compte** — activer l'accès API NIM /
+l'inférence `chat/completions` pour cette clé sur build.nvidia.com
+(le listing passe, l'inférence répond 403 `Authorization failed`),
+puis relancer avec le modèle exact relevé par la découverte :
 
 ```powershell
 witflag ask --provider nvidia --model <ID_MODELE> "Réponds READY"
