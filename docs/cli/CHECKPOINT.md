@@ -39,11 +39,16 @@ enfants. Détail fichier:ligne dans le rapport LOT-05.
 ## CI de branche
 
 Push sur `fix/lot-05-security-p0` : les workflows ne se déclenchent
-qu'en PR / dispatch sur cette branche. PR de revue + dispatches
-`witflag-cli.yml` et `witflag-cli-types.yml` sur la référence de branche ;
-conclusions vérifiées sur le SHA final — URLs dans le rapport de session
-associé (le présent fichier est commité avant ces runs, il ne peut pas
-contenir leur hash).
+qu'en PR / dispatch sur cette branche. PR #1 de revue (non mergée) :
+https://github.com/ABDELHADI2024/witflag-code/pull/1
+Sur le commit code `cb6b98f`, les trois runs sont **success** :
+- WITFLAG CLI (PR) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48982048851
+- WITFLAG CLI (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48982056687
+- Type audit (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48982059305
+
+Commit docs final revérifié par dispatch sur son propre SHA avant le
+verdict de session (un fichier ne peut pas contenir le hash du commit
+qui le contient).
 
 ## Nettoyage / stockage
 

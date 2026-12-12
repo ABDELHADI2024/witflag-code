@@ -104,10 +104,20 @@ aux chemins vault — non applicable à cette branche, cf. CI ci-dessous).
 ## CI sur la branche
 
 Les workflows du dépôt ne se déclenchent en `push` que sur `main` /
-`feat/witflag-cli`. Pour cette branche : PR créée pour revue +
+`feat/witflag-cli`. Pour cette branche : PR #1 créée pour revue
+(https://github.com/ABDELHADI2024/witflag-code/pull/1, non mergée) +
 `workflow_dispatch` des workflows CLI/type-audit sur la référence de
-branche. Résultats et URLs : voir le checkpoint mis à jour (même session).
-Runs vérifiés sur le SHA final de la branche avant verdict.
+branche. Sur le commit code `cb6b98f` :
+
+- WITFLAG CLI (événement PR) : **success** —
+  https://github.com/ABDELHADI2024/witflag-code/actions/runs/48982048851
+- WITFLAG CLI (dispatch branche) : **success** —
+  https://github.com/ABDELHADI2024/witflag-code/actions/runs/48982056687
+- WITFLAG CLI type audit (dispatch branche) : **success** —
+  https://github.com/ABDELHADI2024/witflag-code/actions/runs/48982059305
+
+Le présent rapport est ensuite commité tel quel ; la CI du SHA final
+incluant ce commit docs est revérifiée avant verdict (voir checkpoint).
 
 ## Stockage / nettoyage
 
