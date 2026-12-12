@@ -43,6 +43,13 @@ const paint = (s, code) => NO_COLOR ? s : `${ESC}[${code}m${s}${ESC}[0m`;
 const paintHex = (s, hex) => NO_COLOR ? s : hexAnsi(hex) + s + ESC + '[0m';
 const BOLD = 1, DIM = 2;
 
+export function shortWorkspace(path) {
+  const clean = String(path ?? '');
+  if (clean.length <= 28) return clean;
+  const base = clean.split(/[\\/]/).filter(Boolean).pop() ?? clean;
+  return '…/' + base.slice(0, 24);
+}
+
 export function wrapText(text, width) {
   const lines = [];
   for (const raw of String(text).split('\n')) {
@@ -175,18 +182,47 @@ export async function runInterface({
     return lines;
   }
 
+  const centerLine = (visible, colored) => {
+    const { cols } = size();
+    const pad = Math.max(0, Math.floor((cols - visible) / 2));
+    return ' '.repeat(pad) + colored;
+  };
+
+  function homeLines() {
+    // OpenCode-style home: centered two-tone wordmark, then context and hints.
+    const logoVisible = '█ WITFLAG CODE'.length;
+    const logo = paintHex('█', THEME.primary) + ' ' + paintHex('WITFLAG', THEME.primary) + paintHex(' CODE', THEME.muted);
+    const ctx = `${state.provider}/${state.model}` + (state.workspace ? ` · ${shortWorkspace(state.workspace)}` : '');
+    const hints = 'ctrl+p commands · /models model · /code task';
+    return [
+      centerLine(logoVisible, logo),
+      '',
+      centerLine(ctx.length, paintHex(ctx, THEME.secondary)),
+      centerLine(hints.length, paint(hints, DIM)),
+    ];
+  }
+
   function render() {
     const { rows, cols } = size();
     const bodyRows = Math.max(1, rows - 6);
-    const logo = paintHex('WITFLAG', THEME.primary) + paintHex('CODE', THEME.muted);
+    const logo = paintHex('WITFLAG', THEME.primary) + paintHex(' CODE', THEME.muted);
     const header = `${paintHex('█', THEME.primary)} ${logo}  ${paintHex(`${state.provider}/${state.model}`, THEME.secondary)}`
-      + (state.workspace ? paint(` · ${terminalText(state.workspace)}`, DIM) : '')
+      + (state.workspace ? paint(` · ${terminalText(shortWorkspace(state.workspace))}`, DIM) : '')
       + paint(` · ${sessionFixed ? 'session' : 'temporary'} · turns ${state.turns}`, DIM);
     const status = paintHex(state.busy ? '◌ ' : '●', state.busy ? THEME.warning : THEME.success) + ' ' + terminalText(state.status);
+    const isHome = state.mode === 'input' && !state.messages.some(m => m.role === 'user' || m.role === 'assistant');
     let area;
     if (state.mode === 'picker' || state.mode === 'palette') {
       area = dialogLines(cols, bodyRows);
       while (area.length < bodyRows) area.push('');
+    } else if (isHome) {
+      const home = homeLines();
+      const topPad = Math.max(0, Math.floor(bodyRows / 3));
+      area = [...Array(topPad).fill(''), ...home];
+      // keep the welcome notice under the wordmark (dim, truncated)
+      for (const m of state.messages) for (const l of wrapText(m.text, cols - 2)) area.push(paintHex('│ ' + l, THEME.muted));
+      while (area.length < bodyRows) area.push('');
+      area = area.slice(-bodyRows);
     } else {
       const lines = messageLines(cols);
       area = lines.slice(-bodyRows);
@@ -201,10 +237,13 @@ export async function runInterface({
     else { shown = paintHex('Ask anything…  "/help" for commands', THEME.muted); promptVisible = 0; }
     const mid = paintHex('│ ', THEME.border) + paintHex('› ', THEME.primary) + truncateVisible(String(shown), boxW - promptVisible - 1) + paintHex(' │', THEME.border);
     const bot = paintHex('╰' + '─'.repeat(boxW) + '╯', THEME.border);
-    const footer = state.busy
+    const footerLeft = state.busy
       ? paintHex('esc interrupt', THEME.muted)
       : paintHex('ctrl+p commands', THEME.muted) + paint(' · ', DIM) + paintHex('/models model', THEME.muted) + paint(' · ', DIM) + paintHex('/code task', THEME.muted) + paint(' · ', DIM) + paintHex('esc cancel', THEME.muted);
-    const lines = [header, status, ...area.map(l => truncateVisible(l, cols)), top, mid, bot, footer].slice(0, rows);
+    const footerRightText = `${state.provider}/${state.model}`;
+    const footerGap = Math.max(1, cols - visibleLen(footerLeft) - footerRightText.length - 1);
+    const footer = footerLeft + ' '.repeat(footerGap) + paintHex(footerRightText, THEME.muted);
+    const lines = [truncateVisible(header, cols), truncateVisible(status, cols), ...area.map(l => truncateVisible(l, cols)), top, mid, bot, truncateVisible(footer, cols)].slice(0, rows);
     while (lines.length < rows) lines.push('');
     let frame = ESC + '[H';
     for (const l of lines) frame += ESC + '[2K' + l + '\r\n';
