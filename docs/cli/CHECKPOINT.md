@@ -1,26 +1,47 @@
-# Checkpoint — 2026-12-12
+# Checkpoint — 2026-12-12 (session 2)
 
 Dépôt : ABDELHADI2024/witflag-code · Branche : main
-HEAD : `a05c274` (feat(cli): wire git restore) — CI CLI + type audit : success.
+HEAD au démarrage : `653a617` (docs LOT-00 + LOT-04 git restore) — session 1 :
+install PASS, packages 391 PASS, CLI 87 PASS / 5 skipped, typecheck PASS,
+doctor PASS, packaging PASS, browser-live PASS 1/1.
 
-## Réalisé dans cette session
-- LOT-00 : audit complet exécuté localement — install PASS, tests packages
-  **391/391 PASS**, tests workspace CLI **87 PASS / 5 skipped** (live gatés),
-  typecheck PASS, doctor PASS, packaging PASS (194.4 kb),
-  browser-live réel (Chromium) PASS 1/1. Voir `LOT-00-AUDIT-INITIAL.md`.
-- LOT-04 (partiel) : `restoreCheckpointFile` existait en bibliothèque mais
-  n'était exposé par aucune commande CLI. Câblage `witflag git restore FILE
-  --checkpoint ID --expected-hash SHA256` (TTY + approbation interactiva,
-  même garde que `git commit`), `openGitCheckpoints.get(id)` ajouté,
-  options parseur déclarées, 2 tests CLI ajoutés. CI verte.
+## Réalisé dans cette session (MACV)
 
-## Anomalies relevées
-- Le runner racine `npm test` ne découvre que `packages/*/test/*.test.ts` :
-  les tests `apps/cli/test/*.mjs` ne tournent que via le job workspace CI
-  (87 pass / 5 skipped). À documenter ou unifier (risque de faux vert local).
-- Providers live : NOT TESTED (aucun credential dans l'environnement).
+### Autopsie
+- Baseline reproduite indépendamment (Node 24.21 local) : packages
+  **391 pass / 0 fail**, CLI workspace **87 pass / 5 skipped / 0 fail**,
+  typecheck PASS, doctor PASS. Conforme à la session 1.
+- `T:\Agent code` est un lecteur virtuel TeraBox/AirLiveDrive : npm y échoue
+  (ENOTDIR sur `node_modules` imbriqués). Source maintenue sur `T:`,
+  exécution/tests dans un temporaire local supprimé après push.
+
+### Corrections
+1. **Faux vert racine (anomalie session 1)** : `scripts/run-tests.mjs`
+   découvrait uniquement `packages/*/test/*.test.ts` ; les tests CLI
+   (`apps/cli/test/*.mjs`) ne tournaient qu'en CI. Le runner découvre
+   désormais les deux arbres (151 fichiers).
+2. **Sessions limitées à 3 providers** : `sessions.mjs` rejetait tout
+   provider hors openai/anthropic/gemini, alors que le catalogue en compte
+   12 (mistral, ollama, lmstudio… échouaient en session chat). Validation
+   dérivée du `providerCatalog` ; provider inconnu toujours rejeté.
+3. **LOT-02** : commande `sessions list --session-db PATH` (`list()` n'expose
+   ni l'historique ni les contenus) ; `--help` documente `sessions`,
+   `quota init|status` et `audit list`, existants mais non documentés.
+
+### Validation (preuves locales, cette session)
+- `npm test` racine : **481 pass / 5 skipped / 0 fail** (486 tests).
+- `npm test --workspace @witflag/cli` : **90 pass / 5 skipped / 0 fail**.
+- Typecheck `tsc --project tsconfig.cli.json` : PASS.
+- Tests ajoutés : sessions cross-provider + rejet inconnu + `list()`,
+  aide (`sessions`/`quota`/`audit`), `sessions list` CLI de bout en bout.
+
+## Anomalies restantes
+- Providers live : NOT TESTED (aucun credential disponible).
 - Vault live : BLOCKED hors CI (compte jetable requis, par conception).
+- Commandes `github` / `mission` dédiées : NOT IMPLEMENTED.
+- Packages hors prompt (`che`, `plugins2`, `nvidia`, `collective`…) :
+  frontières/doublons toujours à auditer (LOT-01→08).
 
 ## Prochaine tâche
-LOT-05 (sécurité P0) : audit Permission Engine / terminal / fichiers,
-puis LOT-01 (contrats providers), LOT-02 (commandes sessions/quota/github manquantes).
+LOT-05 (sécurité P0) : audit Permission Engine / terminal / fichiers ;
+puis LOT-01 (contrats providers + tests live quand credentials disponibles).

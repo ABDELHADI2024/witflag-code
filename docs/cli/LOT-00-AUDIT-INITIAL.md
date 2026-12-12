@@ -56,3 +56,35 @@ Aucun `skip` dans la suite standard (391 tests, 0 skipped).
 ## Verdict LOT-00
 Baseline **PASS** : installation, 391 tests, typecheck, doctor, packaging, navigateur réel.
 Prochaine étape immédiate : LOT-04 (finaliser restauration/checkpoints Git) puis LOT-05 (sécurité P0).
+
+## Addendum session 2 (2026-12-12) — HEAD `653a617` au démarrage
+Reprise depuis `T:\Agent code` (lecteur TeraBox/AirLiveDrive : `node_modules`
+imbriqués non supportés → exécution dans un temporaire local supprimé après
+push). Baseline reproduite indépendamment : packages **391 pass / 0 fail**,
+CLI workspace **87 pass / 5 skipped / 0 fail**, typecheck PASS, doctor PASS.
+
+Corrections livrées dans cette session (voir `CHECKPOINT.md`) :
+1. **Faux vert racine corrigé** — `scripts/run-tests.mjs` découvre désormais
+   aussi `apps/cli/test/*.test.mjs` (151 fichiers). `npm test` racine :
+   **481 pass / 5 skipped / 0 fail** (486 tests). Statut : **PASS**.
+2. **Sessions multi-providers** — `sessions.mjs` limitait les providers à
+   openai/anthropic/gemini alors que le catalogue en compte 12 ; la validation
+   dérive du `providerCatalog`. `openai`/`mistral`/`ollama` testés, provider
+   inconnu rejeté. Statut : **PASS** (tests simulés ; aucun live, cf. LOT-01).
+3. **LOT-02 partiel** — commande `sessions list --session-db PATH` ajoutée
+   (`list()` sans contenu d'historique) ; `--help` documente enfin
+   `sessions`, `quota init|status`, `audit list`. Statut : **PARTIAL**
+   (`github`/`mission` dédiés toujours absents).
+
+## Matrice de traçabilité (extraits vérifiés)
+| Exigence | Statut | Preuve |
+|---|---|---|
+| Install propre + tests packages | PASS | 391 pass (2 sessions indépendantes) |
+| Tests CLI dans le runner racine | PASS | 486 tests racine, 0 fail |
+| Typecheck CLI | PASS | `tsc --project tsconfig.cli.json` exit 0 |
+| Providers live (12) | NOT TESTED | aucun credential dans l'environnement |
+| Vault live | BLOCKED | compte jetable CI requis, par conception |
+| Browser live | PASS | Chromium réel 1/1 (session précédente) |
+| Sessions cross-provider | PASS | test mistral/ollama + rejet inconnu |
+| Commandes sessions/quota/audit | PARTIAL | câblées + testées ; help à jour |
+| Commandes github/mission | NOT IMPLEMENTED | aucune entrée CLI (vérifié `--help`) |
