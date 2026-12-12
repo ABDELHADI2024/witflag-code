@@ -1,9 +1,27 @@
 # Checkpoint — 2026-12-12 (session 6, LOT-03)
 
 Dépôt : ABDELHADI2024/witflag-code
-Branche : `feat/lot-03-nvidia-nemotron` (PR de revue vers `main`)
-Base : `222d934` — LOT-05 (PR #1), LOT-01 (PR #2), LOT-02 (PR #3)
-intégrés sur `main` (CI verte sur `222d934` : 502/5/0 racine, 107/5/0 CLI).
+Branche : `docs/premiere-version-guide` (guide première version)
+Base : `fdee649` — LOT-05 (PR #1), LOT-01 (PR #2), LOT-02 (PR #3),
+LOT-03 Nemotron (PR #4) intégrés sur `main` (CI verte sur `fdee649`).
+
+## Première version testable (session 7)
+
+- Paquet de revue : artefact CI `witflag-cli-preview-windows-latest`
+  du run de `fdee649`
+  (https://github.com/ABDELHADI2024/witflag-code/actions/runs/49008262893),
+  `witflag-cli-preview-0.1.0.tgz` SHA-256
+  `d7aa74d005611772acbf74206f9080c28fe5de798a11baf24514fdcbeba6337a`
+  (conforme au `.sha256` publié par le job).
+- Vérifié en installation propre hors clone : `--version`, `doctor`,
+  `providers list` (nvidia), `auth status` (vault), `models list`
+  (33 modèles), `ask` Nemotron → READY.
+- Guide corrigé/complété : `docs/cli/PREMIERE-VERSION.md`
+  (prérequis Node ≥ 22.18, récupération artefact, installation
+  préfixe + PATH, clé `NVIDIA_API_KEY`/Vault, choix Nemotron,
+  première tâche avec approbation `[y/N]` expliquée).
+- Publication publique : réservée à une instruction séparée
+  (les artefacts CI expirent ; pas de Release créée ici).
 
 ## LOT-03 NVIDIA Nemotron — réalisé hors recette réelle (détail : `LOT-03-NVIDIA-NEMOTRON.md`)
 
