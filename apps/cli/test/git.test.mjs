@@ -22,3 +22,25 @@ test('Git inspection reads real repository and refuses nested workspace',async()
   await assert.rejects(inspectGit(root,'git'),/Absolute Git executable required/);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('Git diff and history inspect actual commits without modifying files',async()=>{
+ const git=execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8'}).trim().split(/\r?\n/).find(p=>isAbsolute(p)&&!/\.(cmd|bat)$/i.test(p));
+ assert.ok(git);
+ const root=await mkdtemp(join(tmpdir(),'witflag-git-history-'));
+ const run=args=>execFileSync(git,args,{cwd:root,encoding:'utf8'});
+ try{
+  run(['init','-b','main']);
+  await writeFile(join(root,'sample.txt'),'original\n');
+  run(['add','sample.txt']);
+  run(['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','commit','-m','Initial fixture']);
+  await writeFile(join(root,'sample.txt'),'modified\n');
+  const before=run(['status','--porcelain']);
+  const diff=await inspectGit(root,git,{action:'diff'});
+  assert.match(diff.diff,/-original/);
+  assert.match(diff.diff,/\+modified/);
+  const log=await inspectGit(root,git,{action:'log'});
+  assert.match(log.history,/Initial fixture/);
+  assert.equal(run(['status','--porcelain']),before);
+  await assert.rejects(inspectGit(root,git,{action:'reset'}),/Unsupported Git inspection/);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
