@@ -51,7 +51,11 @@ export class MissionStore{
   const events=this.#db.prepare("SELECT seq,payload FROM agent_mission_events WHERE workspace=? AND mission=? ORDER BY seq").all(workspace,missionId).map((e:any)=>({sequence:Number(e.seq),event:JSON.parse(String(e.payload))}));
   return {workspaceId:workspace,missionId,revision:Number(row.revision),plan:row.plan?JSON.parse(String(row.plan)):undefined,tasks:JSON.parse(String(row.tasks)),state:String(row.state),result:row.result?JSON.parse(String(row.result)):undefined,updatedAt:String(row.updated_at),events};
  }
- latest(workspace:string){
+  list(workspace:string){
+   if(typeof workspace!=="string"||!workspace.trim()||workspace.length>512)throw Error("Invalid mission scope");
+   return this.#db.prepare("SELECT mission,revision,state,updated_at FROM agent_missions WHERE workspace=? ORDER BY updated_at DESC,mission").all(workspace).map((r:any)=>({mission:String(r.mission),revision:Number(r.revision),state:String(r.state),updatedAt:String(r.updated_at)}));
+  }
+  latest(workspace:string){
   if(typeof workspace!=="string"||!workspace.trim()||workspace.length>512)throw Error("Invalid mission scope");
   const row=this.#db.prepare("SELECT mission FROM agent_missions WHERE workspace=? AND plan IS NOT NULL ORDER BY updated_at DESC,mission LIMIT 1").get(workspace) as {mission:string}|undefined;
   return row?this.load(workspace,String(row.mission)):undefined;

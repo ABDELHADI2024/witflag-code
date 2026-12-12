@@ -1,0 +1,142 @@
+// Minimal GitHub REST client for the `github` CLI commands.
+// Conventions mirror models.mjs (injectable transport, bounded reads,
+// generic errors with no response-body echo) and credentials.mjs
+// (environment-first secret resolution). The token is never logged,
+// returned, or included in error messages.
+const API_BASE = 'https://api.github.com';
+
+export function parseRepo(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)) throw Error('Invalid repository; expected OWNER/NAME');
+  const [owner, repo] = value.split('/');
+  if (owner === '.' || owner === '..' || repo === '.' || repo === '..') throw Error('Invalid repository; expected OWNER/NAME');
+  return { owner, repo };
+}
+
+function validPullNumber(value) {
+  return Number.isSafeInteger(value) && value > 0 && value <= 2147483647;
+}
+
+export function resolveGitHubToken(env = process.env) {
+  for (const name of ['GITHUB_TOKEN', 'GH_TOKEN']) {
+    const value = env[name];
+    if (value === undefined || value === '') continue;
+    if (typeof value !== 'string' || value.length > 8192 || value.trim() !== value || /[\x00-\x20\x7f]/.test(value)) throw Error('Invalid credential in ' + name);
+    return value;
+  }
+  return undefined;
+}
+
+async function readBoundedJson(response) {
+  if (!response.body) throw Error('Missing GitHub response');
+  const reader = response.body.getReader();
+  const chunks = [];
+  let bytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 1048576) throw Error('GitHub response too large');
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+  } catch {
+    throw Error('Invalid GitHub response');
+  }
+}
+
+async function githubRequest(path, { method = 'GET', body, token, transport = fetch, signal } = {}) {
+  const timeout = AbortSignal.timeout(15000);
+  let response;
+  try {
+    response = await transport(API_BASE + path, {
+      method,
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (error) {
+    if (error?.name === 'AbortError' || error?.name === 'TimeoutError') throw error;
+    throw Error('GitHub request unavailable');
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw Error('GitHub request failed (HTTP ' + response.status + ')');
+  }
+  return readBoundedJson(response);
+}
+
+const repoPath = repo => '/repos/' + encodeURIComponent(repo.owner) + '/' + encodeURIComponent(repo.repo);
+
+export async function githubStatus(repoValue, { env = process.env, transport, signal } = {}) {
+  const repo = parseRepo(repoValue);
+  const data = await githubRequest(repoPath(repo), { token: resolveGitHubToken(env), transport, signal });
+  if (!data || typeof data !== 'object') throw Error('Invalid GitHub response');
+  return {
+    full_name: data.full_name ?? null,
+    default_branch: data.default_branch ?? null,
+    open_issues_count: Number.isSafeInteger(data.open_issues_count) ? data.open_issues_count : null,
+    pushed_at: data.pushed_at ?? null,
+    html_url: data.html_url ?? null,
+  };
+}
+
+export async function githubListPullRequests(repoValue, { env = process.env, transport, signal } = {}) {
+  const repo = parseRepo(repoValue);
+  const data = await githubRequest(repoPath(repo) + '/pulls?state=open&per_page=100', { token: resolveGitHubToken(env), transport, signal });
+  if (!Array.isArray(data) || data.length > 1000) throw Error('Invalid GitHub response');
+  return data.map(pr => ({
+    number: pr?.number ?? null,
+    title: pr?.title ?? null,
+    state: pr?.state ?? null,
+    head_ref: pr?.head?.ref ?? null,
+    html_url: pr?.html_url ?? null,
+  }));
+}
+
+export async function githubViewPullRequest(repoValue, number, { env = process.env, transport, signal } = {}) {
+  const repo = parseRepo(repoValue);
+  if (!validPullNumber(number)) throw Error('Invalid pull request number');
+  const data = await githubRequest(repoPath(repo) + '/pulls/' + number, { token: resolveGitHubToken(env), transport, signal });
+  if (!data || typeof data !== 'object') throw Error('Invalid GitHub response');
+  return {
+    number: data.number ?? null,
+    title: data.title ?? null,
+    state: data.state ?? null,
+    head_ref: data.head?.ref ?? null,
+    base_ref: data.base?.ref ?? null,
+    additions: Number.isSafeInteger(data.additions) ? data.additions : null,
+    deletions: Number.isSafeInteger(data.deletions) ? data.deletions : null,
+    html_url: data.html_url ?? null,
+  };
+}
+
+// Write operation. The token check happens before any transport call:
+// a missing/invalid token refuses the action without touching the network.
+export async function githubCommentPullRequest(repoValue, number, commentBody, { env = process.env, transport, signal } = {}) {
+  const repo = parseRepo(repoValue);
+  if (!validPullNumber(number)) throw Error('Invalid pull request number');
+  if (typeof commentBody !== 'string' || !commentBody.trim() || Buffer.byteLength(commentBody) > 65536) throw Error('Invalid comment');
+  const token = resolveGitHubToken(env);
+  if (!token) throw Error('GitHub token required for write operations; set GITHUB_TOKEN or GH_TOKEN');
+  const data = await githubRequest(repoPath(repo) + '/issues/' + number + '/comments', {
+    method: 'POST',
+    body: { body: commentBody },
+    token,
+    transport,
+    signal,
+  });
+  if (!data || typeof data !== 'object') throw Error('Invalid GitHub response');
+  return { id: data.id ?? null, html_url: data.html_url ?? null };
+}
