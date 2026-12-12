@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
-import {inspectGit,commitGit} from '../src/git.mjs';
+import {inspectGit,commitGit,gitCheckpoint} from '../src/git.mjs';
 
 test('Git inspection reads real repository and refuses nested workspace',async()=>{
  const candidates=execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8'}).trim().split(/\r?\n/);
@@ -35,6 +35,10 @@ test('Git diff and history inspect actual commits without modifying files',async
   run(['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','commit','-m','Initial fixture']);
   await writeFile(join(root,'sample.txt'),'modified\n');
   const before=run(['status','--porcelain']);
+  const checkpoint=await gitCheckpoint(root,git);
+  assert.equal(checkpoint.clean,false);
+  assert.equal(checkpoint.head,run(['rev-parse','HEAD']).trim());
+  assert.ok(checkpoint.entries.includes(' M sample.txt'));
   const diff=await inspectGit(root,git,{action:'diff'});
   assert.match(diff.diff,/-original/);
   assert.match(diff.diff,/\+modified/);
