@@ -40,10 +40,17 @@ puis rejouer le guide du rapport — aucun changement de code attendu.
 
 ## CI de branche
 
-PR de revue vers `main` + dispatches `witflag-cli.yml`,
-`witflag-cli-types.yml`, `lot1.yml`. Conclusions sur le SHA final :
-voir rapport de session associé (un fichier ne peut pas contenir le
-hash du commit qui le contient).
+PR #4 de revue vers `main` (non mergée) :
+https://github.com/ABDELHADI2024/witflag-code/pull/4
+Sur le commit `c0dcbb6`, les quatre runs sont **success** :
+- WITFLAG CLI (PR) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48994151125
+- WITFLAG CLI (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48994148945
+- Type audit : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48994151969
+- LOT 1 validation : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48994154570
+
+Commit docs final revérifié par dispatch sur son propre SHA avant le
+verdict de session (un fichier ne peut pas contenir le hash du commit
+qui le contient).
 
 ## Écarts restants
 

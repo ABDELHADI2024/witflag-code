@@ -114,6 +114,19 @@ witflag code "Corrige le test en échec" --provider nvidia --model <ID_MODELE> -
 
 Aucun autre prérequis (GPU local non requis : inférence hébergée NIM).
 
+## CI de branche
+
+PR #4 vers `main` : https://github.com/ABDELHADI2024/witflag-code/pull/4
+Sur le commit code+docs `c0dcbb6`, les quatre runs sont **success** :
+
+- WITFLAG CLI (PR) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48994151125
+- WITFLAG CLI (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48994148945
+- Type audit (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48994151969
+- LOT 1 validation (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48994154570
+
+Le présent rapport est ensuite commité avec ces liens ; la CI du SHA
+final incluant ce commit docs est revérifiée avant verdict.
+
 ## Verdict
 
 **LOT-03 NON CLÔTURÉ au sens « validé en réel »** — intégration code
