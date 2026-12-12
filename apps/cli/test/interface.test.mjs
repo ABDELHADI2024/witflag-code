@@ -108,6 +108,8 @@ test('code mode shows the diff and applies only after keyboard approval', async 
     assert.match(text(), /return a \+ b/);
     input.write(key);
     await waitFor(() => text().includes(word), word);
+    if (key === 'y') { await waitFor(() => text().includes('applied after your approval'), 'applied summary'); assert.match(text(), /1 change\(s\) applied after your approval/); }
+    else { await waitFor(() => text().includes('refused — no file was modified'), 'refused summary'); assert.match(text(), /1 change\(s\) refused — no file was modified/); }
     input.write('/exit\r');
     await run;
     // fresh streams would be cleaner; reuse works because alt-screen exit is only bytes

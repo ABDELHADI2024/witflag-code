@@ -96,6 +96,7 @@ export async function runInterface({
   session, input = process.stdin, output = process.stdout,
   request = ask, discover = listModels, agent = inspectAgent,
   storeSecret = (p, s) => lazyVault.set(p, s),
+  onModelSelected = async () => {},
   hasCredential = async p => { try { await resolveCredential(p, { vault: lazyVault }); return true; } catch { return false; } },
 } = {}) {
   if (!Object.hasOwn(providerCatalog, provider) || !/^[A-Za-z0-9._:/-]{1,256}$/.test(model ?? ''))
@@ -245,8 +246,9 @@ export async function runInterface({
     const footer = footerLeft + ' '.repeat(footerGap) + paintHex(footerRightText, THEME.muted);
     const lines = [truncateVisible(header, cols), truncateVisible(status, cols), ...area.map(l => truncateVisible(l, cols)), top, mid, bot, truncateVisible(footer, cols)].slice(0, rows);
     while (lines.length < rows) lines.push('');
-    let frame = ESC + '[H';
-    for (const l of lines) frame += ESC + '[2K' + l + '\r\n';
+    // Join without a trailing newline: writing past the last row scrolls
+    // the alternate screen and smears previous frames in legacy consoles.
+    let frame = ESC + '[H' + lines.map(l => ESC + '[2K' + l).join('\r\n');
     const inputRow = rows - 3;
     const cursorCol = Math.min(cols, 4 + (state.mode === 'secret' ? shown.length : Math.min(state.cursor, cols - 6)) + 1);
     frame += `${ESC}[${inputRow};${cursorCol}H`;
@@ -309,6 +311,12 @@ export async function runInterface({
     state.busy = true; state.status = 'Agent working…';
     const controller = new AbortController();
     state.active = controller;
+    // Truthful reporting: inspectAgent ends with status 'draft' (its final
+    // turn was a text answer) whether or not edits were applied. The
+    // model's own final text may claim a change happened even after a
+    // refusal, so the interface summary below is based ONLY on the actual
+    // approval outcomes observed here, never on the model's narration.
+    let applied = 0, refused = 0;
     try {
       const result = await agent({
         workspace: state.workspace, provider: state.provider, model: state.model, goal,
@@ -316,10 +324,13 @@ export async function runInterface({
         request,
         onActivity: e => { if (e?.phase && e.phase !== 'thinking') say('system', `[agent] ${clear(JSON.stringify(e))}`); state.status = `Agent · ${e?.phase ?? ''}`; render(); },
         onText: t => say('assistant', t),
-        approveEdit: async p => requestApproval('edit', renderDiff(p)),
-        approveCreate: async p => requestApproval('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`),
+        approveEdit: async p => { const ok = await requestApproval('edit', renderDiff(p)); if (ok) applied++; else refused++; return ok; },
+        approveCreate: async p => { const ok = await requestApproval('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`); if (ok) applied++; else refused++; return ok; },
       });
-      say('system', `Agent finished: ${clear(JSON.stringify(result))}`);
+      void result;
+      if (applied > 0) say('system', `Agent finished: ${applied} change(s) applied after your approval. (status "draft" only means the agent ended with a text reply — check the file diff to confirm.)`);
+      else if (refused > 0) say('system', `Agent finished: ${refused} change(s) refused — no file was modified by this run.`);
+      else say('system', 'Agent finished: no edit was applied in this run.');
     } catch {
       say('error', 'Agent failed or cancelled; no unapproved change was applied');
     } finally {
@@ -384,12 +395,13 @@ export async function runInterface({
     }
     if (cmd === '/model') {
       if (!modelOk(rest)) { say('error', 'Invalid model'); return; }
-      state.model = rest; say('system', `Model: ${rest}`); return;
+      state.model = rest; void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {}); say('system', `Model: ${rest}`); return;
     }
     if (cmd === '/provider') {
       const [p, m] = restParts;
       if (!Object.hasOwn(providerCatalog, p) || !modelOk(m ?? '')) { say('error', 'Invalid provider or model'); return; }
       state.provider = p; state.model = m; history = []; state.turns = 0;
+      void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {});
       say('system', `Provider changed to ${p}/${m}; history cleared`); return;
     }
     if (cmd === '/login') {
@@ -430,6 +442,7 @@ export async function runInterface({
       render(); return;
     }
     state.model = chosen;
+    void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {});
     say('system', `Model: ${chosen}`);
     // Like OpenCode's connect flow: picking a model while this profile has
     // no credential for its provider immediately asks for the key (masked)
