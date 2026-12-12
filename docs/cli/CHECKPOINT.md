@@ -1,47 +1,67 @@
-# Checkpoint — 2026-12-12 (session 2)
+# Checkpoint — 2026-12-12 (session 3, LOT-05)
 
-Dépôt : ABDELHADI2024/witflag-code · Branche : main
-HEAD au démarrage : `653a617` (docs LOT-00 + LOT-04 git restore) — session 1 :
-install PASS, packages 391 PASS, CLI 87 PASS / 5 skipped, typecheck PASS,
-doctor PASS, packaging PASS, browser-live PASS 1/1.
+Dépôt : ABDELHADI2024/witflag-code · Branche : `fix/lot-05-security-p0`
+(merge sur `main` uniquement sur instruction explicite)
+SHA de départ : `d63429a` (`origin/main`, inchangé depuis la session 2).
 
-## Réalisé dans cette session (MACV)
+## LOT-05 Sécurité P0 — réalisé (détail : `LOT-05-SECURITE-P0.md`)
 
-### Autopsie
-- Baseline reproduite indépendamment (Node 24.21 local) : packages
-  **391 pass / 0 fail**, CLI workspace **87 pass / 5 skipped / 0 fail**,
-  typecheck PASS, doctor PASS. Conforme à la session 1.
-- `T:\Agent code` est un lecteur virtuel TeraBox/AirLiveDrive : npm y échoue
-  (ENOTDIR sur `node_modules` imbriqués). Source maintenue sur `T:`,
-  exécution/tests dans un temporaire local supprimé après push.
+4 P0 confirmés par probes, corrigés, couverts par 5 tests de régression :
 
-### Corrections
-1. **Faux vert racine (anomalie session 1)** : `scripts/run-tests.mjs`
-   découvrait uniquement `packages/*/test/*.test.ts` ; les tests CLI
-   (`apps/cli/test/*.mjs`) ne tournaient qu'en CI. Le runner découvre
-   désormais les deux arbres (151 fichiers).
-2. **Sessions limitées à 3 providers** : `sessions.mjs` rejetait tout
-   provider hors openai/anthropic/gemini, alors que le catalogue en compte
-   12 (mistral, ollama, lmstudio… échouaient en session chat). Validation
-   dérivée du `providerCatalog` ; provider inconnu toujours rejeté.
-3. **LOT-02** : commande `sessions list --session-db PATH` (`list()` n'expose
-   ni l'historique ni les contenus) ; `--help` documente `sessions`,
-   `quota init|status` et `audit list`, existants mais non documentés.
+1. **Quota** : réservation libérée sur erreur provider
+   (`runWithReservation`, `apps/cli/src/quota.mjs`) — avant : fuite
+   permanente du quota à chaque échec (100 → 50 mesuré).
+2. **Audit provider** : `--audit-db` journalise enfin chaque requête
+   (`provider.request` started/returned/failed) pour ask/chat/tui/
+   team/code/inspect via `trackedRequest` — avant : aucune base créée.
+3. **Refus CLI audités** : `denied` enregistré avant refus de garde pour
+   files create/replace/restore, terminal run, git commit/restore
+   (parité avec les appels internes).
+4. **Sessions** : base invalide → `Invalid session database` générique,
+   plus de détails SQLite bruts.
 
-### Validation (preuves locales, cette session)
-- `npm test` racine : **481 pass / 5 skipped / 0 fail** (486 tests).
-- `npm test --workspace @witflag/cli` : **90 pass / 5 skipped / 0 fail**.
-- Typecheck `tsc --project tsconfig.cli.json` : PASS.
-- Tests ajoutés : sessions cross-provider + rejet inconnu + `list()`,
-  aide (`sessions`/`quota`/`audit`), `sessions list` CLI de bout en bout.
+Contrôles vérifiés sans défaut : absence de secret dans toutes les
+sorties probées (secret factice unique), vault sans secret en argv,
+symlinks/junctions refusés, refus avant effet (agent/gateway/fichiers),
+config fail-closed, concurrence quota atomique, env vide des processus
+enfants. Détail fichier:ligne dans le rapport LOT-05.
 
-## Anomalies restantes
-- Providers live : NOT TESTED (aucun credential disponible).
-- Vault live : BLOCKED hors CI (compte jetable requis, par conception).
-- Commandes `github` / `mission` dédiées : NOT IMPLEMENTED.
+## Validation locale (sur la branche)
+
+- Tests ciblés quota/sessions/CLI (dont les 5 nouveaux) : 16 pass / 0 fail
+- `npm test` racine : **486 pass / 5 skipped / 0 fail** (baseline 481 + 5)
+- Workspace CLI : **95 pass / 5 skipped / 0 fail**
+- Typecheck CLI, doctor, terminal doctor, packaging (198.9 kb) : PASS
+- Runner racine : 151 fichiers découverts (CLI toujours incluse)
+- Providers live : NOT TESTED (aucun credential dédié) — simulés couverts
+- Vault live : NOT TESTED localement (job CI `main` uniquement)
+
+## CI de branche
+
+Push sur `fix/lot-05-security-p0` : les workflows ne se déclenchent
+qu'en PR / dispatch sur cette branche. PR de revue + dispatches
+`witflag-cli.yml` et `witflag-cli-types.yml` sur la référence de branche ;
+conclusions vérifiées sur le SHA final — URLs dans le rapport de session
+associé (le présent fichier est commité avant ces runs, il ne peut pas
+contenir leur hash).
+
+## Nettoyage / stockage
+
+Clone `T:\Agent code\witflag-code2` : fichiers synchronisés (hash à
+vérifier au push). Temporaire C de travail (clone, node_modules,
+dist, cache Playwright, probes) supprimé après publication.
+État git du clone `T:` toujours BLOCKED (AirLiveDrive) — GitHub fait foi.
+
+## Verdict
+
+**LOT-05 CLÔTURÉ — GO LOT-01** (sous réserve CI verte sur le SHA final,
+vérifiée dans le rapport de session).
+
+Prochaine étape : **LOT-01 — contrats providers**.
+
+## Anomalies restantes (hors LOT-05)
+
+- Providers live : NOT TESTED sans credentials dédiés.
+- Commandes `github` / `mission` : NOT IMPLEMENTED.
 - Packages hors prompt (`che`, `plugins2`, `nvidia`, `collective`…) :
   frontières/doublons toujours à auditer (LOT-01→08).
-
-## Prochaine tâche
-LOT-05 (sécurité P0) : audit Permission Engine / terminal / fichiers ;
-puis LOT-01 (contrats providers + tests live quand credentials disponibles).
