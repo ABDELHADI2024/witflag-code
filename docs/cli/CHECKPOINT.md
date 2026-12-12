@@ -1,77 +1,72 @@
-# Checkpoint — 2026-12-12 (session 4, LOT-01)
+# Checkpoint — 2026-12-12 (session 5, LOT-02)
 
 Dépôt : ABDELHADI2024/witflag-code
-Branche : `fix/lot-01-provider-contracts`
-Base de travail : `aabf87d` (tête validée PR #1 LOT-05, ouverte et verte ;
-`main` toujours à `d63429a`). PR LOT-01 ouverte avec
-`fix/lot-05-security-p0` comme base — aucun merge sans instruction.
+Branche : `feat/lot-02-cli-tui` (PR vers `main`, en revue)
+Base : `5f913e6` — LOT-05 (PR #1, `d79e4fe`) et LOT-01 (PR #2, `5f913e6`)
+sont **intégrés sur `main`** (contre-vérification lecture seule session 5 :
+CI verte sur `5f913e6`, totaux 490/5/0 racine et 95/5/0 workspace lus
+dans les logs, navigateur réel prouvé par job dédié).
 
-## LOT-01 Contrats providers — réalisé (détail : `LOT-01-CONTRATS-PROVIDERS.md`)
+## LOT-05 + LOT-01 (rappel sessions 3–4, intégrés)
 
-- Catalogue recompté : **12 providers** (10 compatibles + anthropic +
-  gemini), aucun alias, aucun modèle par défaut (fail-closed).
-- Matrice complète par provider dans le rapport (auth, découverte,
-  streaming, usage, outils, vision, simulé, live).
-- **1 écart confirmé corrigé — GEMINI-1** : les résultats d'outils
-  scalaires envoyés en `functionResponse.response` étaient des chaînes
-  JSON, rejetées par l'API Gemini (Struct exigé) dès le 2ᵉ tour d'agent.
-  Enveloppe `{content: …}` forcée (`packages/providers/src/gemini.ts`).
-- 4 tests de régression : continuité post-outil des 3 familles
-  (requêtes capturées via vrais adaptateurs) + terminaison `[DONE]` /
-  annulation mid-stream Compatible.
-- Vérifiés conformes par probes : formats d'encodage (système, outils,
-  images) des 3 familles, découverte `/models` (pagination bornée),
-  usage absent → `undefined` assumé (chat/quota LOT-05 préservés),
-  priorité de configuration (flags > workspace > global),
-  erreurs classées sans fuite de secret.
-- Écarts documentés non bloquants : `[DONE]` strict (volontaire),
-  `max_tokens` Anthropic 8192, id Gemini inventé et schémas riches
-  Gemini (indéterminés sans live), pas d'alias ni de défaut (volontaire).
+- LOT-05 : quota libéré sur erreur provider, audit des requêtes
+  provider, refus CLI audités, erreurs de sessions génériques.
+- LOT-01 : matrice 12 providers ; correctif Gemini `functionResponse`
+  (Struct) ; continuité post-outil prouvée pour les 3 familles.
+- Live providers (12/12) et Vault live sur HEAD courant : **NOT TESTED**
+  (prérequis : credentials dédiés ; Vault : run du workflow dédié).
+
+## LOT-02 CLI/TUI — réalisé (détail : `LOT-02-CLI-TUI.md`)
+
+- `github status|pr list|pr view|pr comment` sur REST GitHub
+  (transport injectable, erreurs génériques sans secret) ; écriture
+  gardée par `--allow-write` + TTY + confirmation + token requis
+  vérifié **avant** l'appel ; refus audités `denied`.
+- `mission list|show|latest|cancel` sur `MissionStore` (+ `list()`
+  métadonnées) ; annulation = écriture atomique unique, inconnue/
+  terminée rejetées avant écriture, état inchangé après refus.
+- `--help` complet pour les deux commandes ; parcours TUI existants
+  inchangés et verts (chat/tui).
+- 12 tests ajoutés (github 6, mission 3, cli 3), dont refus bout en
+  bout via le vrai `bin`.
 
 ## Validation locale (sur la branche)
 
-- Ciblés providers : **23 pass / 0 fail**
-- `npm test` racine : **490 pass / 5 skipped / 0 fail** (486 + 4)
-- Workspace CLI : **95 pass / 5 skipped / 0 fail**
-- Typecheck, doctor, packaging (199.0 kb) : PASS
-- Runner racine : 151 fichiers (CLI toujours découverte)
-- Live : **NOT TESTED** pour les 12 providers (aucun credential dédié
-  dans l'environnement) ; vault live NOT TESTED (job CI `main`)
-- `lot1.yml` prouvé sur ce qu'il exécute réellement : `npm ci`,
-  `npm test` racine, build desktop, smoke Electron (aucun live provider)
+- Ciblés github/mission/cli : **23 pass / 0 fail**
+- `npm test` racine : **502 pass / 5 skipped / 0 fail** (490 + 12)
+- Workspace CLI : **107 pass / 5 skipped / 0 fail** (95 + 12)
+- Typecheck, doctor, terminal doctor, packaging (217.5 kb) : PASS
+- Runner racine : 153 fichiers (CLI toujours découverte)
+- Live : 5 tests live gatés inchangés **NOT TESTED** ; GitHub live
+  **NOT TESTED** (aucun token dédié dans l'environnement)
 
 ## CI de branche
 
-PR #2 de revue (base `fix/lot-05-security-p0`, non mergée) :
-https://github.com/ABDELHADI2024/witflag-code/pull/2
-Sur le commit `d2e1549`, les quatre runs sont **success** :
-- WITFLAG CLI (PR) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984290313
-- WITFLAG CLI (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984292099
-- Type audit : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984293239
-- LOT 1 validation : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984295843
+PR vers `main` + dispatches `witflag-cli.yml`, `witflag-cli-types.yml`,
+`lot1.yml`. Conclusions sur le SHA final : voir rapport de session
+associé à ce checkpoint (un fichier ne peut pas contenir le hash du
+commit qui le contient) ; les runs sont liés dans
+`LOT-02-CLI-TUI.md` après passage.
 
-Commit docs final revérifié par dispatch sur son propre SHA avant le
-verdict de session (un fichier ne peut pas contenir le hash du commit
-qui le contient).
+## Écarts restants
+
+- `mission resume` : NOT IMPLEMENTED (aucun moteur d'exécution CLI ;
+  `show` expose l'état `interrupted`).
+- Entrée TUI pour `github`/`mission` : absente du contrat actuel.
+- Providers live 12/12 et Vault live sur HEAD : NOT TESTED.
+- Packages hors prompt (`che`, `plugins2`, `nvidia`, `collective`…) :
+  audit de frontières toujours ouvert.
 
 ## Stockage / nettoyage
 
 Sources sous `T:\Agent code\witflag-code2` (fichiers synchronisés,
-hash vérifié). Temporaire C (clone, dépendances, dist, cache
-Playwright, probes) supprimé après publication et vérification du
-SHA distant. État git du clone `T:` toujours BLOCKED (AirLiveDrive).
+hash vérifié). Temporaire C supprimé après publication et
+vérification du SHA distant. Clone `T:` toujours BLOCKED côté git
+(AirLiveDrive) — GitHub fait foi.
 
 ## Verdict
 
-**LOT-01 CLÔTURÉ — CONTRATS PROVIDERS VALIDÉS** (preuves simulées
-traversant les vrais adaptateurs ; live NOT TESTED faute de credentials).
+**LOT-02 VALIDÉ SUR BRANCHE — PR PRÊTE À RELIRE.**
+Merge sur `main` uniquement sur instruction explicite.
 
-Prochaine étape : LOT-02 (CLI/TUI) selon instruction. Le merge de la
-PR #1 (LOT-05) puis de la PR LOT-01 reste soumis à instruction explicite.
-
-## Anomalies restantes (hors LOT-01)
-
-- Providers live : NOT TESTED sans credentials dédiés (12/12).
-- Commandes `github` / `mission` : NOT IMPLEMENTED.
-- Packages hors prompt (`che`, `plugins2`, `nvidia`, `collective`…) :
-  frontières/doublons toujours à auditer.
+Prochaine étape : LOT-03 selon instruction.
