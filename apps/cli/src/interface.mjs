@@ -23,7 +23,7 @@ import { fitContext } from './context-budget.mjs';
 import { listModels } from './models.mjs';
 import { providerCatalog } from './provider-catalog.mjs';
 import { renderDiff } from './diff.mjs';
-import { validCredential } from './credentials.mjs';
+import { validCredential, resolveCredential } from './credentials.mjs';
 import { lazyVault } from './vault.mjs';
 import { terminalText } from './tui-status.mjs';
 
@@ -89,6 +89,7 @@ export async function runInterface({
   session, input = process.stdin, output = process.stdout,
   request = ask, discover = listModels, agent = inspectAgent,
   storeSecret = (p, s) => lazyVault.set(p, s),
+  hasCredential = async p => { try { await resolveCredential(p, { vault: lazyVault }); return true; } catch { return false; } },
 } = {}) {
   if (!Object.hasOwn(providerCatalog, provider) || !/^[A-Za-z0-9._:/-]{1,256}$/.test(model ?? ''))
     throw Error('Valid --provider and --model required');
@@ -389,6 +390,20 @@ export async function runInterface({
     }
     state.model = chosen;
     say('system', `Model: ${chosen}`);
+    // Like OpenCode's connect flow: picking a model while this profile has
+    // no credential for its provider immediately asks for the key (masked)
+    // instead of failing on the next message.
+    if (providerCatalog[state.provider].credential) {
+      void (async () => {
+        let ok = false;
+        try { ok = await hasCredential(state.provider); } catch { ok = false; }
+        if (!ok && !state.quit && state.mode === 'input') {
+          state.mode = 'secret'; state.secretProvider = state.provider; state.input = ''; state.cursor = 0;
+          state.status = `Enter API key for ${state.provider} (masked)`;
+          say('system', `No API key stored for ${state.provider} yet — enter it now (masked, Enter stores it, Esc cancels):`);
+        }
+      })();
+    }
   }
 
   function onData(chunk) {

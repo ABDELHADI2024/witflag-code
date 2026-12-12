@@ -94,6 +94,7 @@ test('model picker selects with arrow keys', async () => {
   const { input, out, text } = fakeTTY();
   const run = runInterface({
     provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: async () => true,
     discover: async () => ({ models: ['m1', 'm2', 'm3'] }),
     request: async () => { throw Error('unused'); },
   });
@@ -126,6 +127,7 @@ test('without a key, /models shows verified nvidia candidates instead of failing
   const { input, out, text } = fakeTTY();
   const run = runInterface({
     provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: async () => true,
     discover: async () => { throw Error('Set NVIDIA_API_KEY in your environment or configure a secure credential vault'); },
     request: async () => { throw Error('unused'); },
   });
@@ -172,10 +174,35 @@ test('ctrl+p opens the command palette and runs the selection', async () => {
   await run;
 });
 
+test('choosing a model without a stored key immediately asks for the key (masked)', async () => {
+  const { input, out, text } = fakeTTY();
+  let stored = null;
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: async () => false,
+    storeSecret: async (p, s) => { stored = { p, s }; },
+    discover: async () => ({ models: ['m1', 'm2'] }),
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('Select model'), 'picker');
+  input.write('\r');
+  await waitFor(() => text().includes('Model: m1'), 'model selected');
+  await waitFor(() => text().includes('No API key stored for nvidia yet'), 'login prompt right after selection');
+  input.write('nvapi-chosen-model-key\r');
+  await waitFor(() => stored, 'key stored');
+  assert.equal(stored.s, 'nvapi-chosen-model-key');
+  assert.ok(!text().includes('nvapi-chosen-model-key'));
+  input.write('/exit\r');
+  await run;
+});
+
 test('picker filters models by typed text', async () => {
   const { input, out, text } = fakeTTY();
   const run = runInterface({
     provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: async () => true,
     discover: async () => ({ models: ['alpha-1', 'beta-2', 'alpha-3'] }),
     request: async () => { throw Error('unused'); },
   });
