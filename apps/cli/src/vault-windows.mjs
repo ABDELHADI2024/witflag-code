@@ -19,11 +19,12 @@ if ($r.action -eq 'get') {
  [IO.Directory]::CreateDirectory($dir) | Out-Null
  $plain = [Convert]::FromBase64String($r.secret)
  $encrypted = [Security.Cryptography.ProtectedData]::Protect($plain,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
- $temp = Join-Path $dir ([Guid]::NewGuid().ToString() + '.tmp')
- try {
-  [IO.File]::WriteAllBytes($temp,$encrypted)
-  if ([IO.File]::Exists($file)) { [IO.File]::Replace($temp,$file,$null) } else { [IO.File]::Move($temp,$file) }
- } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+  $temp = Join-Path $dir ([Guid]::NewGuid().ToString() + '.tmp')
+  $backup = Join-Path $dir ([Guid]::NewGuid().ToString() + '.bak')
+  try {
+   [IO.File]::WriteAllBytes($temp,$encrypted)
+   if ([IO.File]::Exists($file)) { [IO.File]::Replace($temp,$file,$backup); [IO.File]::Delete($backup) } else { [IO.File]::Move($temp,$file) }
+  } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) }; if ([IO.File]::Exists($backup)) { [IO.File]::Delete($backup) } }
 } elseif ($r.action -eq 'delete') { [IO.File]::Delete($file) } else { throw 'Invalid action' }
 `;
 export function windowsVault(){

@@ -31,6 +31,18 @@ test('nvidia ask surfaces tool calls from the real adapter',async()=>{
  assert.deepEqual(calls,[{id:'call_1',name:'read_file',argumentsJson:'{"name":"x.txt"}'}]);
 });
 
+test('nvidia ask sends exactly the reference NIM request shape',async()=>{
+ let method,headers,body;
+ const transport=async(u,init)=>{method=init.method;headers=new Headers(init.headers);body=JSON.parse(String(init.body));return new Response(sseText('ok',[1,1]),{headers:{'content-type':'text/event-stream'}});};
+ await ask({provider:'nvidia',model:'nvidia/nemotron-3.5-bolt-e4b',prompt:'ping',env:{NVIDIA_API_KEY:SECRET},transport,signal:new AbortController().signal,onText:()=>{}});
+ assert.equal(method,'POST');
+ assert.equal(headers.get('content-type'),'application/json');
+ assert.deepEqual(Object.keys(body).sort(),['messages','model','stream']);
+ assert.equal(body.stream,true);
+ assert.equal(body.model,'nvidia/nemotron-3.5-bolt-e4b');
+ assert.deepEqual(body.messages,[{role:'user',content:'ping'}]);
+});
+
 test('nvidia without a key fails naming NVIDIA_API_KEY and never reaches transport',async()=>{
  let called=false;
  const transport=async()=>{called=true;return new Response(sseText('x'),{headers:{'content-type':'text/event-stream'}});};
