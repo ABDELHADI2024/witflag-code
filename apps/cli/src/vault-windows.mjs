@@ -5,7 +5,7 @@ const script = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security
 $r = [Console]::In.ReadToEnd() | ConvertFrom-Json
-if ($r.provider -notin @('openai','anthropic','gemini','mistral','deepseek','groq','openrouter','together','fireworks','xai')) { throw 'Invalid provider' }
+if ($r.provider -notin @('openai','anthropic','gemini','mistral','deepseek','groq','openrouter','together','fireworks','xai','nvidia')) { throw 'Invalid provider' }
 $dir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WitflagCLI'
 $file = Join-Path $dir ($r.provider + '.dpapi')
 if ($r.action -eq 'get') {

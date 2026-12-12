@@ -4,9 +4,14 @@ import { Registry } from '../../../packages/providers/src/index.ts';
 import { createCompatibleProvider } from '../../../packages/providers/src/compatible.ts';
 import { createAnthropicProvider } from '../../../packages/providers/src/anthropic.ts';
 import { createGeminiProvider } from '../../../packages/providers/src/gemini.ts';
+import { createNvidiaProvider, candidateModels } from '../../../packages/nvidia/src/index.ts';
 
 import {providerCatalog} from './provider-catalog.mjs';
-const factories={compatible:createCompatibleProvider,anthropic:createAnthropicProvider,gemini:createGeminiProvider};
+// The NVIDIA adapter (packages/nvidia) takes a verified-model allow-list
+// instead of an endpoint/model registry; a model explicitly selected on
+// the CLI is treated as user-verified, candidate models are pre-verified.
+const nvidiaFactory=o=>createNvidiaProvider({policy:o.policy,getKey:o.getKey,authorize:o.authorize,verifiedModelIds:new Set([o.modelIds[0],...candidateModels]),transport:o.transport});
+const factories={compatible:createCompatibleProvider,anthropic:createAnthropicProvider,gemini:createGeminiProvider,nvidia:nvidiaFactory};
 const configs=Object.fromEntries(Object.entries(providerCatalog).map(([id,p])=>[id,[p.endpoint,p.credential,factories[p.adapter]]]));
 export async function ask({provider, model, prompt, history = [], images, tools, onToolCall, signal, env = process.env, vault = lazyVault, transport, onText = () => {}}) {
   if (!Object.hasOwn(configs, provider)) throw Error('Unsupported provider');
