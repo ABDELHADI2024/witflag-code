@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openSessions} from '../src/sessions.mjs';
@@ -14,7 +14,15 @@ test('session survives reopening and rejects provider mismatch',async()=>{
   store=openSessions(path);assert.deepEqual(store.load('one','openai','model'),h);
   assert.throws(()=>store.load('one','gemini','model'),/mismatch/);
   store.save('one','openai','model',[]);assert.deepEqual(store.load('one','openai','model'),[]);
-  }finally{store?.close();await rm(root,{recursive:true,force:true});}
+ }finally{store?.close();await rm(root,{recursive:true,force:true});}
+});
+test('invalid session database files fail with a generic error without raw SQLite details',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'wit-session-invalid-')),path=join(root,'garbage.db');
+ try{
+  await writeFile(path,'not a sqlite database at all');
+  assert.throws(()=>openSessions(path),{message:'Invalid session database'});
+  assert.throws(()=>openSessions(root),{message:'Invalid session database'});
+ }finally{await rm(root,{recursive:true,force:true});}
 });
 test('sessions accept every catalog provider, reject unknown providers, and list without history',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-providers-')),path=join(root,'chat.db');
