@@ -113,6 +113,45 @@ recette rejouée depuis `T:\Agent code\witflag-code2\apps\cli\bin\witflag.mjs` :
   aucun diff réel ni résultat avant/après réel à rapporter. La preuve
   simulée de la section précédente reste la seule couverture du parcours.
 
+### Diagnostic officiel (tentative 3) — refus d'autorisation NVIDIA, cause exacte non confirmée
+
+Appel minimal reproduit **hors Witflag**, au format de l'exemple API
+officiel NIM (`POST /v1/chat/completions`, Bearer, `messages`,
+`temperature`, `top_p`, `max_tokens`, `stream:false`), clé résolue
+depuis le coffre Windows (jamais affichée) :
+
+- Modèle : `nvidia/nemotron-3.5-bolt-e4b`
+- **Statut HTTP : 403**
+- **`x-request-id: 9665b495-5da8-4645-9841-1d565fdf853f`**
+- Corps : `{"status":403,"title":"Forbidden","detail":"Authorization failed"}`
+
+Reproduction conforme à l'exemple officiel, échec identique —
+**refus d'autorisation NVIDIA, cause exacte non confirmée** (ni
+l'historique des appels ni ce diagnostic ne permettent de trancher
+entre droit d'inférence non activé sur le compte, modèle non
+« activé » dans le compte, ou restriction de la clé).
+
+Indications d'accès relevées sur la page publique du modèle
+(build.nvidia.com/nvidia/nemotron-3.5-bolt-e4b, consultée sans session) :
+endpoint GA avec function calling supporté, hébergement régi par les
+NVIDIA API Trial Terms of Service, licence OpenMDW. **Aucun statut
+d'accès par compte n'est visible publiquement** ; l'état « accès
+activé » éventuel ne se lit que dans une session authentifiée.
+
+Message court préparé pour le support NVIDIA (à envoyer tel quel,
+compléter l'e-mail du compte) :
+
+> Hello NVIDIA API support,
+> My API key authenticates for GET /v1/models on integrate.api.nvidia.com
+> (33 models listed), but every POST /v1/chat/completions call returns
+> HTTP 403 {"status":403,"title":"Forbidden","detail":"Authorization failed"}.
+> Example: model nvidia/nemotron-3.5-bolt-e4b, x-request-id
+> 9665b495-5da8-4645-9841-1d565fdf853f. Same result for other models
+> (nemotron-3-ultra-550b-a55b, google/gemma-3-4b-it) and with a raw
+> curl-style request outside any SDK. Could you confirm whether
+> inference/chat-completions access is enabled for this account/key,
+> and what else is required? Account email: [à compléter]. Thanks.
+
 ## Validation exécutée (sur la branche)
 
 | Commande | Résultat |
