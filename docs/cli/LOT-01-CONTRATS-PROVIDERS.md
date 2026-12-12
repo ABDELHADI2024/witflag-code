@@ -158,9 +158,18 @@ contrats hors live.
 `lot1.yml` (vérifié) exécute : `npm ci`, Chromium, `npm test` racine,
 build desktop, smoke Electron — **aucun** test provider live.
 Il se déclenche en push sur `main`/`dev/...` ou en dispatch.
-CI de cette branche : PR (base `fix/lot-05-security-p0`) + dispatches
-`witflag-cli.yml`, `witflag-cli-types.yml`, `lot1.yml` ; URLs et
-conclusions sur le SHA final dans `CHECKPOINT.md`.
+CI de cette branche : PR #2 (base `fix/lot-05-security-p0`) +
+dispatches `witflag-cli.yml`, `witflag-cli-types.yml`, `lot1.yml`.
+Sur le commit code+docs `d2e1549`, les quatre runs sont **success** :
+
+- WITFLAG CLI (PR) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984290313
+- WITFLAG CLI (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984292099
+- Type audit (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984293239
+- LOT 1 validation (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984295843
+
+Le présent rapport est ensuite commité avec ces liens ; la CI du SHA
+final incluant ce commit docs est revérifiée avant verdict (voir
+`CHECKPOINT.md`).
 
 ## Verdict
 

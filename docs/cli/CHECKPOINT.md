@@ -42,11 +42,17 @@ Base de travail : `aabf87d` (tête validée PR #1 LOT-05, ouverte et verte ;
 
 ## CI de branche
 
-PR de revue (base `fix/lot-05-security-p0`) + dispatches
-`witflag-cli.yml`, `witflag-cli-types.yml`, `lot1.yml` sur la branche.
-Conclusions sur le SHA final : voir rapport de session (un fichier ne
-peut pas contenir le hash du commit qui le contient) ; les runs du
-commit code sont liés dans `LOT-01-CONTRATS-PROVIDERS.md` après passage.
+PR #2 de revue (base `fix/lot-05-security-p0`, non mergée) :
+https://github.com/ABDELHADI2024/witflag-code/pull/2
+Sur le commit `d2e1549`, les quatre runs sont **success** :
+- WITFLAG CLI (PR) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984290313
+- WITFLAG CLI (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984292099
+- Type audit : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984293239
+- LOT 1 validation : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48984295843
+
+Commit docs final revérifié par dispatch sur son propre SHA avant le
+verdict de session (un fichier ne peut pas contenir le hash du commit
+qui le contient).
 
 ## Stockage / nettoyage
 
