@@ -13,6 +13,7 @@ export function openGitCheckpoints(database){
    return id;
   },
   list(root){return db.prepare('SELECT * FROM cli_git_checkpoint WHERE root=? ORDER BY created DESC LIMIT 100').all(root).map(r=>({...r,clean:!!r.clean,entries:JSON.parse(r.entries)}));},
+  get(id){const r=db.prepare('SELECT * FROM cli_git_checkpoint WHERE id=?').get(id);return r?{...r,clean:!!r.clean,entries:JSON.parse(r.entries)}:null;},
   close(){db.close();}
  };
 }

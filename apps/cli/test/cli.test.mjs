@@ -8,3 +8,5 @@ test('help', () => { const r = run('--help'); assert.equal(r.status, 0); assert.
 test('version', () => { const r = run('--version'); assert.equal(r.status, 0); assert.equal(r.stdout.trim(), '0.1.0'); });
 test('unknown command fails', () => { assert.equal(run('unknown').status, 2); });
 test('doctor', () => { const r = run('doctor'); assert.equal(r.status, 0); assert.match(r.stdout, /PASS/); });
+test('help lists git restore', () => { const r = run('--help'); assert.equal(r.status, 0); assert.match(r.stdout, /git restore FILE/); });
+test('git restore without interactive terminal is refused', () => { const r = run('git', 'restore', 'x.txt', '--workspace', '.', '--git-executable', process.execPath, '--checkpoint-db', 'x.db', '--checkpoint', 'missing', '--expected-hash', '0'.repeat(64), '--allow-read', '--allow-write'); assert.notEqual(r.status, 0); assert.match(r.stderr + r.stdout, /interactive terminal/); });
