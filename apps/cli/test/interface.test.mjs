@@ -1,0 +1,224 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PassThrough, Writable } from 'node:stream';
+import { runInterface, wrapText } from '../src/interface.mjs';
+
+function fakeTTY() {
+  const input = new PassThrough();
+  input.isTTY = true; input.setRawMode = () => {};
+  let output = '';
+  const out = new Writable({
+    write(c, e, cb) { output += c.toString(); cb(); },
+  });
+  out.isTTY = true; out.columns = 80; out.rows = 24;
+  return { input, out, text: () => output };
+}
+
+async function waitFor(fn, label) {
+  for (let i = 0; i < 200; i++) {
+    if (fn()) return;
+    await new Promise(r => setTimeout(r, 10));
+  }
+  throw Error('timeout waiting for ' + label);
+}
+
+test('wrapText wraps long lines', () => {
+  assert.deepEqual(wrapText('aaa bbb ccc', 7), ['aaa bbb', 'ccc']);
+});
+
+test('fullscreen interface chats with streaming and exits on /exit', async () => {
+  const { input, out, text } = fakeTTY();
+  const seen = [];
+  const run = runInterface({
+    provider: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b',
+    input, output: out,
+    request: async r => { seen.push(r.prompt); r.onText('REA'); r.onText('DY'); return { inputTokens: 3, outputTokens: 1 }; },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('hello\r');
+  await waitFor(() => text().includes('READY'), 'streamed answer');
+  assert.deepEqual(seen, ['hello']);
+  assert.match(text(), /you/);
+  input.write('/exit\r');
+  await run;
+});
+
+test('masked login stores the secret without ever rendering it', async () => {
+  const { input, out, text } = fakeTTY();
+  let stored = null;
+  const run = runInterface({
+    provider: 'nvidia', model: 'm', input, output: out,
+    storeSecret: async (p, s) => { stored = { p, s }; },
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/login nvidia\r');
+  await waitFor(() => text().includes('masked'), 'login prompt');
+  input.write('nvapi-supersecret-42\r');
+  await waitFor(() => stored, 'secret stored');
+  assert.equal(stored.p, 'nvidia');
+  assert.equal(stored.s, 'nvapi-supersecret-42');
+  assert.ok(!text().includes('nvapi-supersecret-42'), 'secret must never be rendered');
+  assert.ok(!text().includes('supersecret'), 'secret fragment must never be rendered');
+  input.write('/exit\r');
+  await run;
+});
+
+test('code mode shows the diff and applies only after keyboard approval', async () => {
+  const { input, out, text } = fakeTTY();
+  for (const [key, word] of [['y', 'APPLIED'], ['n', 'REFUSED']]) {
+    const run = runInterface({
+      provider: 'nvidia', model: 'm', workspace: '.', allowRead: true, allowWrite: true,
+      input, output: out,
+      request: async () => { throw Error('agent injected'); },
+      agent: async opts => {
+        const ok = await opts.approveEdit({ path: 'calc.mjs', before: 'return a - b;', after: 'return a + b;' });
+        opts.onText(ok ? 'APPLIED' : 'REFUSED');
+        return { status: ok ? 'applied' : 'denied' };
+      },
+    });
+    await waitFor(() => text().includes('WITFLAG'), 'header');
+    input.write('/code Corrige calc\r');
+    await waitFor(() => text().includes('Apply this edit?'), 'approval prompt');
+    assert.match(text(), /return a \+ b/);
+    input.write(key);
+    await waitFor(() => text().includes(word), word);
+    input.write('/exit\r');
+    await run;
+    // fresh streams would be cleaner; reuse works because alt-screen exit is only bytes
+    input.removeAllListeners();
+  }
+});
+
+test('model picker selects with arrow keys', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: async () => true,
+    discover: async () => ({ models: ['m1', 'm2', 'm3'] }),
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('Select model'), 'picker');
+  input.write('\x1b[B');
+  input.write('\r');
+  await waitFor(() => text().includes('Model: m2'), 'selected model');
+  input.write('/exit\r');
+  await run;
+});
+
+test('/models with trailing words still opens the picker (first-token parsing)', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    discover: async () => ({ models: ['m1', 'm2'] }),
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models selecteur\r');
+  await waitFor(() => text().includes('Select model'), 'picker after trailing words');
+  input.write('\x1b'); // Esc closes dialog
+  input.write('/exit\r');
+  await run;
+});
+
+test('without a key, /models shows verified nvidia candidates instead of failing', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: async () => true,
+    discover: async () => { throw Error('Set NVIDIA_API_KEY in your environment or configure a secure credential vault'); },
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('Select model'), 'fallback picker');
+  assert.match(text(), /nemotron-3\.5-bolt-e4b/);
+  assert.match(text(), /Showing verified nvidia candidates/);
+  input.write('\r'); // select highlighted (bolt is first; none matches m1 so idx 0)
+  await waitFor(() => text().includes('Model: nvidia/nemotron-3.5-bolt-e4b'), 'fallback selection');
+  input.write('/exit\r');
+  await run;
+});
+
+test('discovery failure explains the missing key and points to /login', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'openai', model: 'm1', input, output: out,
+    discover: async () => { throw Error('Set OPENAI_API_KEY in your environment or configure a secure credential vault'); },
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('/login openai'), 'login tip');
+  assert.match(text(), /Model discovery failed: Set OPENAI_API_KEY/);
+  input.write('/exit\r');
+  await run;
+});
+
+test('ctrl+p opens the command palette and runs the selection', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('\x10');
+  await waitFor(() => text().includes('Commands'), 'palette');
+  input.write('status');
+  await waitFor(() => text().includes('/status'), 'filtered palette');
+  input.write('\r');
+  await waitFor(() => text().includes('Provider: nvidia'), 'status executed');
+  input.write('/exit\r');
+  await run;
+});
+
+test('choosing a model without a stored key immediately asks for the key (masked)', async () => {
+  const { input, out, text } = fakeTTY();
+  let stored = null;
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: async () => false,
+    storeSecret: async (p, s) => { stored = { p, s }; },
+    discover: async () => ({ models: ['m1', 'm2'] }),
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('Select model'), 'picker');
+  input.write('\r');
+  await waitFor(() => text().includes('Model: m1'), 'model selected');
+  await waitFor(() => text().includes('No API key stored for nvidia yet'), 'login prompt right after selection');
+  input.write('nvapi-chosen-model-key\r');
+  await waitFor(() => stored, 'key stored');
+  assert.equal(stored.s, 'nvapi-chosen-model-key');
+  assert.ok(!text().includes('nvapi-chosen-model-key'));
+  input.write('/exit\r');
+  await run;
+});
+
+test('picker filters models by typed text', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: async () => true,
+    discover: async () => ({ models: ['alpha-1', 'beta-2', 'alpha-3'] }),
+    request: async () => { throw Error('unused'); },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/models\r');
+  await waitFor(() => text().includes('Select model'), 'picker');
+  input.write('alpha');
+  input.write('\x1b[B');
+  input.write('\r');
+  await waitFor(() => text().includes('Model: alpha-3'), 'filtered selection');
+  input.write('/exit\r');
+  await run;
+});
+
+test('refuses a non-TTY terminal', async () => {
+  const { input, out } = fakeTTY();
+  input.isTTY = false;
+  await assert.rejects(runInterface({ provider: 'nvidia', model: 'm', input, output: out }), /Interactive terminal/);
+});
