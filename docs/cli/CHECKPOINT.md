@@ -42,11 +42,17 @@ dans les logs, navigateur réel prouvé par job dédié).
 
 ## CI de branche
 
-PR vers `main` + dispatches `witflag-cli.yml`, `witflag-cli-types.yml`,
-`lot1.yml`. Conclusions sur le SHA final : voir rapport de session
-associé à ce checkpoint (un fichier ne peut pas contenir le hash du
-commit qui le contient) ; les runs sont liés dans
-`LOT-02-CLI-TUI.md` après passage.
+PR #3 vers `main` (en revue, non mergée) :
+https://github.com/ABDELHADI2024/witflag-code/pull/3
+Sur le commit `288b062`, les quatre runs sont **success** :
+- WITFLAG CLI (PR) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48989951275
+- WITFLAG CLI (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48989948860
+- Type audit : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48989951736
+- LOT 1 validation : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48989954073
+
+Commit docs final revérifié par dispatch sur son propre SHA avant le
+verdict de session (un fichier ne peut pas contenir le hash du commit
+qui le contient).
 
 ## Écarts restants
 

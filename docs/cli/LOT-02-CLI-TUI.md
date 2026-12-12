@@ -109,9 +109,18 @@ browser-live hors job dédié, toujours **NOT TESTED** en live).
 
 ## CI
 
-PR vers `main` + dispatches `witflag-cli.yml`, `witflag-cli-types.yml`,
+PR #3 vers `main` + dispatches `witflag-cli.yml`, `witflag-cli-types.yml`,
 `lot1.yml` sur la branche (les workflows push ne couvrent pas cette
-branche). Conclusions et URLs sur le SHA final : `CHECKPOINT.md`.
+branche). Sur le commit code+docs `288b062`, les quatre runs sont
+**success** :
+
+- WITFLAG CLI (PR) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48989951275
+- WITFLAG CLI (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48989948860
+- Type audit (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48989951736
+- LOT 1 validation (dispatch) : https://github.com/ABDELHADI2024/witflag-code/actions/runs/48989954073
+
+Le présent rapport est ensuite commité avec ces liens ; la CI du SHA
+final incluant ce commit docs est revérifiée avant verdict.
 
 ## Verdict
 
