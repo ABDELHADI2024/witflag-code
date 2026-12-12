@@ -1,0 +1,126 @@
+# LOT-03 — Intégration NVIDIA Nemotron et première recette (2026-12-12, session 6)
+
+Dépôt : ABDELHADI2024/witflag-code
+SHA de départ : `222d934723c7b7b39867580b7947a58b92e668a7` (`origin/main` vérifié)
+Branche : `feat/lot-03-nvidia-nemotron`, PR de revue vers `main`
+SHA final : HEAD de branche après les commits ci-dessous (`git log`).
+
+## État initial (autopsie)
+
+`packages/nvidia` existait déjà : adaptateur dédié `createNvidiaProvider`
+(endpoint `https://integrate.api.nvidia.com/v1/chat/completions`,
+réutilise `encodeMessages`/`decodeEvents` des providers compatibles,
+garde `verifiedModelIds`, classification d'erreurs générique) et
+`candidateModels` incluant `nemotron-3-ultra-550b-a55b` et
+`nemotron-3.5-super-vl-120b-a12b`. **Mais NVIDIA n'était pas accessible
+depuis la CLI** : absent du catalogue (`provider-catalog.mjs`, 12
+providers), aucune fabrique dans `ask.mjs`, whitelist Vault Windows
+sans `nvidia`. Aucune clé NVIDIA dans l'environnement de cette session
+(vérifié : aucune variable `*NVIDIA*`/`NGC*`).
+
+## Intégration livrée (réutilisation, zéro nouvel adaptateur)
+
+| Fichier | Changement |
+|---|---|
+| `apps/cli/src/provider-catalog.mjs` | Entrée `nvidia` : endpoint NIM, credential **`NVIDIA_API_KEY`**, adapter `nvidia` → 13 providers |
+| `apps/cli/src/ask.mjs` | Fabrique adaptant `createNvidiaProvider` à la signature CLI ; `verifiedModelIds` = modèle choisi via `--model` (choix explicite de l'utilisateur) ∪ `candidateModels` du package |
+| `apps/cli/src/vault-windows.mjs` | `nvidia` ajouté à la whitelist PowerShell (`auth login nvidia` via DPAPI) |
+| Découverte/sessions/auth | **Automatiques** via le catalogue : `models list` (endpoint `/v1/models`, Bearer), `sessions` (validation dérivée du catalogue), `auth status/login/logout` |
+| Tests | `provider-catalog.test`/`credentials.test` : comptes 10 → 11 ; nouveau `apps/cli/test/nvidia.test.mjs` (5 tests) |
+
+## Guide de démarrage NVIDIA
+
+```powershell
+# 1. Installer le paquet CLI (depuis le dépôt packagé, ou npm)
+node scripts/package-cli.mjs
+npm pack --prefix dist/witflag-cli   # puis installer le .tgz dans un préfixe propre
+
+# 2. Clé API NVIDIA — VARIABLE EXACTE À RENSEIGNER :
+$env:NVIDIA_API_KEY = "nvapi-..."     # ou : witflag auth login nvidia (Vault DPAPI/Secret Service)
+
+# 3. Découvrir les modèles disponibles sur le compte
+witflag models list --provider nvidia
+
+# 4. Requête minimale
+witflag ask --provider nvidia --model <ID_MODELE> "Réponds READY"
+
+# 5. Agent de code (terminal interactif requis)
+witflag code "Corrige le test en échec" --provider nvidia --model <ID_MODELE> --workspace . --allow-read --allow-write
+```
+
+**Format de l'identifiant de modèle** : la CLI accepte
+`[A-Za-z0-9._:/-]{1,256}` (`ask.mjs`). Le dépôt pré-vérifie les IDs nus
+de `candidateModels` (`nemotron-3-ultra-550b-a55b`,
+`nemotron-3.5-super-vl-120b-a12b`, `kimi-k3.1-pro`, `minimax-m3.1-flash`,
+`laguna-xs-2.1`) ; les IDs publiés par les comptes NIM au format
+`nvidia/<nom>` (ex. `nvidia/nemotron-mini-4b-instruct`) sont acceptés
+tels quels. **Utiliser exactement l'ID retourné par
+`witflag models list --provider nvidia`** — c'est la valeur à passer à
+`--model`.
+
+## Recette exécutée (cette session)
+
+| Étape | Résultat | Preuve |
+|---|---|---|
+| Installation | ✅ RÉEL | Paquet packagé (220.1 kb) installé dans un préfixe vierge : `witflag --version` → `0.1.0`, `providers list` affiche `nvidia`/`NVIDIA_API_KEY` |
+| Connexion NVIDIA | ⚠️ **BLOCKED** | Aucune clé dans l'environnement : `models list --provider nvidia` → `Set NVIDIA_API_KEY in your environment…` (exit 2) ; `ask` → échec générique (exit 1). Aucun secret exposé (aucun présent). Le parcours authentifié est prouvé en simulé (voir ci-dessous) |
+| Appels d'outils | ⚠️ SIMULÉ prouvé / RÉEL bloqué | Vrai adaptateur + `ask()` : streaming texte+usage et `tool_call` normalisés (tests `nvidia.test.mjs`) ; réel impossible sans clé |
+| Modification | ⚠️ SIMULÉ prouvé / RÉEL bloqué | Boucle agent complète sur dépôt démo (ci-dessous) avec transport scripté via les vrais `ask`/`inspectAgent` ; TTY interactif non automatisable ici, approbation captée programmatiquement |
+| Tests | ⚠️ SIMULÉ prouvé / RÉEL bloqué | Démo : test en échec avant (0 pass/1 fail), vert après modification (1 pass/0 fail) |
+
+### Démo exécutée (dépôt factice, boucle agent réelle hors transport)
+
+Dépôt démo : `calc.mjs` (`return a - b`, bug volontaire) + `calc.test.mjs`.
+Transport scripté par tour à travers le **vrai** adaptateur NVIDIA :
+tour 1 → `read_file` ; tour 2 → `propose_edit` ; tour 3 → texte final.
+Approbation captée (`approveEdit` → proposition avec hashes before/after),
+modification appliquée par la machinerie réelle (`replaceWorkspaceFile`).
+
+Diff conservé :
+
+```diff
+diff --git a/calc.mjs b/calc.mjs
+ export function add(a, b) {
+-  return a - b;
++  return a + b;
+ }
+```
+
+Tests démo : avant `0 pass / 1 fail` (exit 1) → après `1 pass / 0 fail` (exit 0).
+
+## Validation exécutée (sur la branche)
+
+| Commande | Résultat |
+|---|---|
+| Ciblés nvidia/catalogue/credentials/sessions | 12 pass / 0 fail |
+| `npm test` racine | **507 pass / 5 skipped / 0 fail** (512 tests) |
+| `npm test --workspace @witflag/cli` | **112 pass / 5 skipped / 0 fail** |
+| Typecheck CLI | PASS |
+| Packaging | PASS (220.1 kb) |
+
+Écarts vs baseline intégrée : racine 502 → **507** (+5 tests nvidia),
+workspace 107 → **112** (+5) ; skipped inchangés (5 live gatés).
+
+## Ce qu'il reste pour valider en réel (une seule action)
+
+Renseigner **`NVIDIA_API_KEY`** dans l'environnement et indiquer le
+**modèle Nemotron exact** (de préférence celui retourné par
+`witflag models list --provider nvidia`), puis relancer :
+
+```powershell
+witflag ask --provider nvidia --model <ID_MODELE> "Réponds READY"
+witflag code "Corrige le test en échec" --provider nvidia --model <ID_MODELE> --workspace . --allow-read --allow-write
+```
+
+Aucun autre prérequis (GPU local non requis : inférence hébergée NIM).
+
+## Verdict
+
+**LOT-03 NON CLÔTURÉ au sens « validé en réel »** — intégration code
+complète et prouvée en simulé à travers les vrais adaptateurs,
+installation réelle prouvée, mais **Connexion NVIDIA / appels d'outils
+réels / modification réelle / recette réelle : BLOCKED**, faute de clé
+`NVIDIA_API_KEY` dans l'environnement. Conformément à la règle du lot,
+`NEMOTRON — PARCOURS CODING VALIDÉ EN RÉEL` n'est **pas** déclaré.
+Dès la clé fournie, la recette ci-dessus se rejoue sans modification
+de code attendue.
