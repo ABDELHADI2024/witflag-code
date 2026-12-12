@@ -323,8 +323,10 @@ export async function runInterface({
         // candidates for this provider are known locally (same spirit as
         // OpenCode's bundled model catalog). Show them so the picker still
         // displays a list; /login refreshes it with the live catalog.
+        // Live-discovery IDs are prefixed (nvidia/…, moonshotai/…); the bare
+        // candidate names from packages/nvidia do NOT work against the API.
         const FALLBACK = {
-          nvidia: ['nvidia/nemotron-3.5-bolt-e4b', 'nemotron-3-ultra-550b-a55b', 'nemotron-3.5-super-vl-120b-a12b', 'kimi-k3.1-pro', 'minimax-m3.1-flash', 'laguna-xs-2.1'],
+          nvidia: ['nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'moonshotai/kimi-k3.1-pro', 'minimaxai/minimax-m3.1-flash', 'poolside/laguna-xs-2.1'],
         };
         if (FALLBACK[state.provider] && /credential|API_KEY|vault/i.test(why)) {
           say('system', `Live discovery unavailable (${why}). Showing verified ${state.provider} candidates — run /login ${state.provider} for the full live list.`);
