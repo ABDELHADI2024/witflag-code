@@ -10,5 +10,6 @@ export const providerCatalog=Object.freeze(Object.fromEntries(Object.entries({
  fireworks:['https://api.fireworks.ai/inference/v1/chat/completions','FIREWORKS_API_KEY','compatible'],
  ollama:['http://127.0.0.1:11434/v1/chat/completions',null,'compatible'],
  lmstudio:['http://127.0.0.1:1234/v1/chat/completions',null,'compatible'],
- xai:['https://api.x.ai/v1/chat/completions','XAI_API_KEY','compatible']
+ xai:['https://api.x.ai/v1/chat/completions','XAI_API_KEY','compatible'],
+ nvidia:['https://integrate.api.nvidia.com/v1/chat/completions','NVIDIA_API_KEY','nvidia']
 }).map(([id,[endpoint,credential,adapter]])=>[id,Object.freeze({endpoint,credential,adapter})])));

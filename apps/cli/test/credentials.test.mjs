@@ -12,7 +12,7 @@ test('BYOK environment takes precedence over vault',async()=>{
 test('credential status never returns secret values',async()=>{
  const result=await credentialStatus({env:{OPENAI_API_KEY:'probe-secret'},vault:{get:async p=>p==='gemini'?'probe-vault':null}});
  assert.deepEqual(result.slice(0,3),[{provider:'openai',source:'environment',configured:true},{provider:'anthropic',source:'vault',configured:false},{provider:'gemini',source:'vault',configured:true}]);
- assert.equal(result.length,10);
+ assert.equal(result.length,11);
  assert.ok(result.slice(3).every(p=>!p.configured));
  assert.ok(!JSON.stringify(result).includes('probe-'));
 });

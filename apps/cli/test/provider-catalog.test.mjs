@@ -12,7 +12,7 @@ test('all catalog providers use HTTPS and distinct BYOK variables',async()=>{
   assert.equal(await resolveCredential(id,{env:{[p.credential]:'probe-key'}}),'probe-key');
   assert.equal(validateConfig({provider:id}).provider,id);
  }
- assert.equal(keys.size,10);
+ assert.equal(keys.size,11);
 });
 
 test('local discovery never sends cloud credentials',async()=>{
