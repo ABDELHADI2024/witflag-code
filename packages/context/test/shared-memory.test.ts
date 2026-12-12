@@ -1,0 +1,10 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {SharedMemory} from "../src/shared-memory.ts";
+import {createMemory} from "../src/memory.ts";
+const a={workspaceId:"w",missionId:"m",agentId:"a"},b={...a,agentId:"b"};
+const source=createMemory({id:"private",scope:{...a,visibility:"agent"},kind:"decision",revision:"rev",sourceId:"task",text:"Synthetic decision",createdAt:1});
+test("explicit sharing copies private record into mission scope",()=>{const m=new SharedMemory("w","m",["a","b"],()=>true);const r=m.share(a,source,"shared");assert.equal(r.scope.visibility,"mission");assert.equal(source.scope.visibility,"agent");assert.equal(r.sourceId,source.id);r.text="changed";assert.equal(m.list(b,"rev")[0].text,source.text);assert.deepEqual(m.list(b,"old"),[]);});
+test("denied sharing leaves memory empty",()=>{const m=new SharedMemory("w","m",["a","b"],()=>false);assert.throws(()=>m.share(a,source,"shared"));assert.deepEqual(m.list(b,"rev"),[]);});
+test("rejects foreign actors and tampered sources",()=>{const m=new SharedMemory("w","m",["a","b"],()=>true);assert.throws(()=>m.share(b,source,"shared"));assert.throws(()=>m.share(a,{...source,text:"changed"},"shared"));assert.throws(()=>m.list({...b,missionId:"other"},"rev"));assert.throws(()=>m.list({...b,agentId:"c"},"rev"));});
+test("authorization receives detached payload and duplicate cannot overwrite",()=>{const m=new SharedMemory("w","m",["a","b"],g=>{g.destination.text="changed";return true;});m.share(a,source,"shared");assert.throws(()=>m.share(a,source,"shared"));assert.equal(m.list(b,"rev")[0].text,source.text);});

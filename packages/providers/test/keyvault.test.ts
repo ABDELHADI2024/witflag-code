@@ -1,0 +1,9 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {KeyVault,originOf,routeKey} from "../src/keyvault.ts";
+
+test("key bound to provider+origin returned only on exact endpoint match",()=>{const v=new KeyVault(":memory:");try{v.approveRoute("anthropic","https://api.anthropic.com","sk-ant-1");assert.equal(v.getKey("anthropic","https://api.anthropic.com/v1/messages"),"sk-ant-1");assert.equal(v.getKey("anthropic","https://api.anthropic.com/"),"sk-ant-1");assert.equal(v.getKey("anthropic","https://evil.com/v1"),undefined);assert.equal(v.getKey("gemini","https://api.anthropic.com/v1/messages"),undefined);assert.equal(v.hasRoute("anthropic","https://api.anthropic.com"),true);assert.equal(v.hasRoute("anthropic","https://evil.com"),false);}finally{v.close();}});
+test("approveRoute overwrites key for same provider+origin",()=>{const v=new KeyVault(":memory:");try{v.approveRoute("a","https://o.test","key-1");assert.equal(v.getKey("a","https://o.test/x"),"key-1");v.approveRoute("a","https://o.test","key-2");assert.equal(v.getKey("a","https://o.test/x"),"key-2");assert.deepEqual(v.listRoutes(),[{providerId:"a",origin:"https://o.test"}]);}finally{v.close();}});
+test("rejects invalid bindings",()=>{const v=new KeyVault(":memory:");try{assert.throws(()=>v.approveRoute("","https://o.test","k"));assert.throws(()=>v.approveRoute("a","","k"));assert.throws(()=>v.approveRoute("a","https://o.test",""));assert.throws(()=>v.approveRoute("a","https://o.test","k\r\n"));}finally{v.close();}});
+test("originOf extracts exact origin",()=>{assert.equal(originOf("https://api.example.test/v1/messages"),"https://api.example.test");assert.throws(()=>originOf("not-a-url"));});
+test("routeKey is deterministic",()=>{assert.equal(routeKey("a","https://o.test"),routeKey("a","https://o.test"));assert.notEqual(routeKey("a","https://o.test"),routeKey("b","https://o.test"));});

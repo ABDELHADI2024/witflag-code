@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "types": [
+      "node"
+    ],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ]
+  },
+  "include": [
+    "packages/providers/src/**/*.ts",
+    "packages/browser/src/**/*.ts",
+    "packages/mcp/src/**/*.ts",
+    "packages/agents/src/**/*.ts",
+    "packages/native-tools/src/**/*.ts",
+    "packages/persistence/src/**/*.ts",
+    "packages/gateway/src/**/*.ts",
+    "packages/extensions/src/**/*.ts",
+    "packages/terminal/src/**/*.ts",
+    "packages/policy/src/**/*.ts"
+  ]
+}

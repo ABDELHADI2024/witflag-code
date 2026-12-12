@@ -1,0 +1,41 @@
+name: WITFLAG CLI native vault
+on:
+  push:
+    branches: [main, feat/witflag-cli]
+    paths:
+      - 'apps/cli/src/vault*.mjs'
+      - 'apps/cli/src/credentials.mjs'
+      - 'apps/cli/test/vault-live.test.mjs'
+      - '.github/workflows/witflag-cli-vault.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      WITFLAG_VAULT_TEST: '1'
+      WITFLAG_DISPOSABLE_VAULT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: node --test apps/cli/test/vault-live.test.mjs
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WITFLAG_VAULT_TEST: '1'
+      WITFLAG_DISPOSABLE_VAULT: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: sudo apt-get update && sudo apt-get install -y libsecret-tools gnome-keyring dbus-x11
+      - run: |
+          dbus-run-session -- bash -euc '
+            printf "%s" "disposable-ci-keyring" | gnome-keyring-daemon --unlock
+            node --test apps/cli/test/vault-live.test.mjs
+          '

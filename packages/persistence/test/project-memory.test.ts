@@ -1,0 +1,12 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {DatabaseSync} from "node:sqlite";
+import {ProjectMemory} from "../src/project-memory.ts";
+const entry={id:"one",kind:"decision" as const,revision:"rev",sourceId:"task",text:"Synthetic decision",createdAt:1};
+test("project memory survives database reopen",()=>{const dir=mkdtempSync(join(tmpdir(),"wit-memory-"));try{const path=join(dir,"memory.sqlite");let m=new ProjectMemory(path,"w");try{m.append("w",entry);}finally{m.close();}m=new ProjectMemory(path,"w");try{assert.equal(m.list("w","rev")[0].text,entry.text);}finally{m.close();}}finally{rmSync(dir,{recursive:true,force:true});}});
+test("workspace and revision isolation",()=>{const m=new ProjectMemory(":memory:","w");try{m.append("w",entry);assert.throws(()=>m.list("other","rev"));assert.throws(()=>m.append("other",entry));assert.deepEqual(m.list("w","old"),[]);}finally{m.close();}});
+test("duplicate insert preserves original",()=>{const m=new ProjectMemory(":memory:","w");try{m.append("w",entry);assert.throws(()=>m.append("w",{...entry,text:"changed"}));assert.equal(m.list("w","rev")[0].text,entry.text);}finally{m.close();}});
+test("corrupted stored payload rejected",()=>{const dir=mkdtempSync(join(tmpdir(),"wit-memory-"));try{const path=join(dir,"memory.sqlite");const m=new ProjectMemory(path,"w");try{m.append("w",entry);const db=new DatabaseSync(path);try{db.prepare("UPDATE project_memory_v1 SET payload=?").run("{}");}finally{db.close();}assert.throws(()=>m.list("w","rev"));}finally{m.close();}}finally{rmSync(dir,{recursive:true,force:true});}});

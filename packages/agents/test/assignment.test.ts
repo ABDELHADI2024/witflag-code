@@ -1,0 +1,13 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {suggestAssignments} from "../src/assignment.ts";
+import type {AgentTask} from "../src/index.ts";
+import type {AgentDefinition} from "../src/definition.ts";
+const a:AgentDefinition={id:"a",missionId:"m",role:"tester",specialty:"unit",route:{providerId:"p",modelId:"m"},capabilities:["workspace.read"],budgetMicros:0,tokenLimit:100};
+const c={agent:a,available:true,remainingMicros:0,remainingTokens:100};
+const t:AgentTask={id:"t",role:"tester",state:"pending",dependencies:[],resources:["file"]};
+const q={taskId:"t",specialty:"unit",capabilities:["workspace.read"] as const,costMicros:0,tokens:50};
+test("selects compatible authorized agent deterministically",()=>assert.deepEqual(suggestAssignments("m",[t],[q],[{...c,agent:{...a,id:"b"}},c],["t"]),[{taskId:"t",agentId:"a"}]));
+test("rejects unavailable, underfunded and wrong mission candidates",()=>{for(const x of [{...c,available:false},{...c,remainingTokens:49},{...c,agent:{...a,missionId:"other"}},{...c,agent:{...a,capabilities:[]}}])assert.deepEqual(suggestAssignments("m",[t],[q],[x],["t"]),[]);});
+test("approval and dependency gates",()=>{assert.deepEqual(suggestAssignments("m",[t],[q],[c],[]),[]);assert.deepEqual(suggestAssignments("m",[t,{...t,id:"next",dependencies:["t"]}],[q,{...q,taskId:"next"}],[c],["next"]),[]);});
+test("one assignment per agent and exact resource conflict",()=>{const tasks=[t,{...t,id:"next"}];assert.deepEqual(suggestAssignments("m",tasks,[q,{...q,taskId:"next"}],[c,{...c,agent:{...a,id:"b"}}],["t","next"]),[{taskId:"t",agentId:"a"}]);});

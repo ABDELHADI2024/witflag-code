@@ -1,0 +1,20 @@
+name: WITFLAG CLI type audit
+on:
+  push:
+    branches: [main, feat/witflag-cli]
+    paths: ['apps/cli/**', 'packages/**', 'package*.json', 'tsconfig.cli.json', '.github/workflows/witflag-cli-types.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm install --workspace @witflag/mcp --workspace @witflag/browser --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund --package-lock=false typescript@5.9.3 @types/node@22.18.0
+      - run: npx --no-install tsc --project tsconfig.cli.json --pretty false

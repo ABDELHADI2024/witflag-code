@@ -1,0 +1,10 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {assessFunctional} from "../src/functional-test.ts";
+const scope={workspaceId:"w",missionId:"m",sessionId:"s"};
+const scenario={scope,roleId:"parent",plan:{id:"test",taskId:"task",revision:"rev",kind:"e2e" as const,assertions:["a"]},steps:[{id:"step",assertionId:"a"}]};
+const run={scope,roleId:"parent",completedSteps:["step"],execution:{revision:"rev",testId:"test",exitCode:0,timedOut:false,assertions:[{id:"a",passed:true}],artifacts:[]}};
+test("missing execution is not run",()=>assert.equal(assessFunctional(scenario),"NOT_RUN"));
+test("successful action without result evidence is blocked",()=>assert.equal(assessFunctional(scenario,run),"BLOCKED"));
+test("failed assertion is fail",()=>assert.equal(assessFunctional(scenario,{...run,execution:{...run.execution,assertions:[{id:"a",passed:false}]}}),"FAIL"));
+test("rejects foreign role scope and invalid step order",()=>{assert.equal(assessFunctional(scenario,{...run,roleId:"admin"}),"BLOCKED");assert.equal(assessFunctional(scenario,{...run,scope:{...scope,missionId:"other"}}),"BLOCKED");assert.equal(assessFunctional(scenario,{...run,completedSteps:["other"]}),"BLOCKED");});

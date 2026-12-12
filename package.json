@@ -1,0 +1,19 @@
+{
+  "name": "witflag-code",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "node scripts/run-tests.mjs",
+    "test:list": "node scripts/run-tests.mjs --list",
+    "build": "npm run build --workspace @witflag/desktop",
+    "test:electron": "node apps/desktop/tests/smoke.mjs"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

@@ -1,0 +1,15 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {BrowserRegistry} from "../src/session-registry.ts";
+import type {SessionInfo} from "../src/session-registry.ts";
+const s={workspaceId:"w",missionId:"m",sessionId:"s"};
+const setup=()=>{const r=new BrowserRegistry("w","m");r.create(s);r.transition(s,"ready");return r;};
+test("tab selection and close fallback",()=>{const r=setup();r.openTab(s,"a");r.openTab(s,"b");r.selectTab(s,"a");r.closeTab(s,"a");assert.equal(r.inspect(s).activeTab,"b");r.closeTab(s,"b");assert.equal(r.inspect(s).activeTab,null);});
+test("scope isolation and detached snapshots",()=>{const r=setup();r.openTab(s,"a");const snap=r.inspect(s);snap.tabs.push({id:"b",url:null,title:null,createdAt:0} as any);assert.deepEqual(r.inspect(s).tabs,[{id:"a",url:null,title:null,createdAt:snap.tabs[0].createdAt}]);assert.throws(()=>r.inspect({...s,missionId:"other"}));});
+test("pause and terminal close prevent tab changes",()=>{const r=setup();r.openTab(s,"a");r.transition(s,"paused");assert.throws(()=>r.openTab(s,"b"));r.transition(s,"closed");assert.deepEqual(r.inspect(s).tabs,[]);assert.throws(()=>r.transition(s,"ready"));assert.throws(()=>r.create(s));});
+test("session and tab limits",()=>{const r=setup();for(let i=0;i<8;i++)r.openTab(s,"t"+i);assert.throws(()=>r.openTab(s,"extra"));for(let i=0;i<7;i++)r.create({...s,sessionId:"s"+i});assert.throws(()=>r.create({...s,sessionId:"extra"}));});
+test("tab metadata url and title",()=>{const r=setup();r.openTab(s,"t");r.setTabUrl(s,"t","https://example.test");r.setTabTitle(s,"t","Exemple");const row=r.inspect(s);assert.equal(row.tabs[0].url,"https://example.test");assert.equal(row.tabs[0].title,"Exemple");assert.equal(row.activeTab,"t");});
+test("rejects invalid tab url",()=>{const r=setup();r.openTab(s,"t");r.setTabUrl(s,"t","javascript:alert(1)");assert.equal(r.inspect(s).tabs[0].url,null);r.setTabUrl(s,"t","not-a-url");assert.equal(r.inspect(s).tabs[0].url,null);r.setTabUrl(s,"t","https://example.test");assert.equal(r.inspect(s).tabs[0].url,"https://example.test");});
+test("rejects overlong title",()=>{const r=setup();r.openTab(s,"t");r.setTabTitle(s,"t","x".repeat(513));assert.equal(r.inspect(s).tabs[0].title,null);r.setTabTitle(s,"t","titre");assert.equal(r.inspect(s).tabs[0].title,"titre");});
+test("listSessions reports all sessions",()=>{const r=new BrowserRegistry("w","m");r.create(s);r.transition(s,"ready");r.openTab(s,"t");r.setTabUrl(s,"t","https://example.test");const other={...s,sessionId:"s2"};r.create(other);r.transition(other,"ready");r.openTab(other,"t2");const list=r.listSessions();assert.equal(list.length,2);const entry=list.find(e=>e.sessionId==="s") as SessionInfo;assert.equal(entry.state,"ready");assert.equal(entry.tabs.length,1);assert.equal(entry.tabs[0].url,"https://example.test");assert.equal(entry.tabs[0].active,true);assert.equal(entry.activeTab,"t");});
+test("closed session clears tabs and active tab",()=>{const r=setup();r.openTab(s,"a");r.openTab(s,"b");r.transition(s,"closed");assert.deepEqual(r.inspect(s).tabs,[]);assert.equal(r.inspect(s).activeTab,null);assert.throws(()=>r.openTab(s,"c"));});

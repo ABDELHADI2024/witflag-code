@@ -1,0 +1,44 @@
+{
+  "name": "@witflag/desktop",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "main.cjs",
+  "scripts": {
+    "build": "esbuild workspace-host.ts --bundle --platform=node --format=cjs --outfile=workspace-host.cjs && vite build",
+    "build:electron": "electron-builder",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "monaco-editor": "^0.52.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "electron": "39.8.10",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.0",
+    "playwright": "^1.65.2",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  },
+  "security": {
+    "electronUpgradeRequired": ">=45.6.1 (breaking change, fixes 12 high-severity CVEs in Electron 39.8.10 + extract-zip path traversal)",
+    "currentElectronVersion": "39.8.10",
+    "targetElectronVersion": ">=45.6.1",
+    "breakingChange": true,
+    "mitigationsInPlace": [
+      "contextIsolation",
+      "nodeIntegration:false",
+      "sandbox:true",
+      "webSecurity:true",
+      "windowOpenHandler:deny",
+      "will-navigate:preventDefault",
+      "CSP headers",
+      "contextBridge isolation",
+      "safeStorage encryption",
+      "dialog-based approvals"
+    ]
+  }
+}

@@ -1,0 +1,69 @@
+name: WITFLAG CLI
+on:
+  push:
+    branches: [main, feat/witflag-cli]
+    paths: ['apps/cli/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-cli.yml']
+  workflow_dispatch:
+  pull_request:
+    paths: ['apps/cli/**', 'packages/**', 'package.json', 'package-lock.json', '.github/workflows/witflag-cli.yml']
+concurrency:
+  group: witflag-cli-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm install --workspace @witflag/mcp --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: npm test --workspace @witflag/cli
+      - run: node apps/cli/bin/witflag.mjs doctor
+      - run: node apps/cli/bin/witflag.mjs terminal doctor
+      - run: npm install --no-save --ignore-scripts --package-lock=false --no-audit --no-fund esbuild@0.25.12
+      - run: node scripts/package-cli.mjs
+      - run: npm pack
+        working-directory: dist/witflag-cli
+      - run: npm install --global ./dist/witflag-cli/witflag-cli-preview-0.1.0.tgz --ignore-scripts --no-audit --no-fund
+      - run: witflag --version
+      - run: witflag --help
+      - run: witflag files list --workspace apps/cli
+      - run: witflag doctor
+      - run: witflag terminal doctor
+      - name: Record archive checksum and contents
+        shell: bash
+        run: |
+          cd dist/witflag-cli
+          node -e "const fs=require('node:fs'),c=require('node:crypto');const p='witflag-cli-preview-0.1.0.tgz';fs.writeFileSync(p+'.sha256',c.createHash('sha256').update(fs.readFileSync(p)).digest('hex')+'  '+p+String.fromCharCode(10))"
+          tar -tzf witflag-cli-preview-0.1.0.tgz > archive-contents.txt
+          if grep -Ei '(^|/)([.]env[^/]*|[^/]+[.](pem|key|db|sqlite))$' archive-contents.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: witflag-cli-preview-${{ matrix.os }}
+          path: |
+            dist/witflag-cli/*.tgz
+            dist/witflag-cli/*.sha256
+            dist/witflag-cli/archive-contents.txt
+          if-no-files-found: error
+          retention-days: 7
+  browser-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm install --workspace @witflag/browser --ignore-scripts --package-lock=false --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: node --test apps/cli/test/browser-live.test.mjs
+        env:
+          WITFLAG_BROWSER_TEST: '1'

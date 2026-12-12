@@ -1,0 +1,39 @@
+name: WITFLAG CLI live providers
+on:
+  workflow_dispatch:
+    inputs:
+      openai_model:
+        description: OpenAI model ID
+        required: true
+      anthropic_model:
+        description: Anthropic model ID
+        required: true
+      gemini_model:
+        description: Gemini model ID
+        required: true
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - name: Require credentials
+        run: node -e "for(const k of ['OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY'])if(!process.env[k])throw Error('Missing '+k)"
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - run: node --test apps/cli/test/providers-live.test.mjs
+        env:
+          WITFLAG_LIVE_PROVIDERS: '1'
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          WITFLAG_OPENAI_MODEL: ${{ inputs.openai_model }}
+          WITFLAG_ANTHROPIC_MODEL: ${{ inputs.anthropic_model }}
+          WITFLAG_GEMINI_MODEL: ${{ inputs.gemini_model }}

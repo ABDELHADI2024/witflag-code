@@ -1,0 +1,16 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {verifyIndependent} from "../src/verification.ts";
+import {createArtifact} from "../../artifacts/src/index.ts";
+import type {AgentDefinition} from "../src/definition.ts";
+import type {TestPlan,Execution} from "../../testing/src/index.ts";
+const producer:AgentDefinition={id:"dev",missionId:"m",role:"executor",specialty:"backend",route:{providerId:"p",modelId:"m"},capabilities:[],budgetMicros:0,tokenLimit:100};
+const reviewer:AgentDefinition={...producer,id:"qa",role:"tester",specialty:"unit"};
+const plan:TestPlan={id:"test",taskId:"t",revision:"rev",kind:"unit",assertions:["a"]};
+const scope={missionId:"m",taskId:"t",revision:"rev",producerId:"dev",plans:[plan],reviewerIds:["qa"]};
+const run:Execution={revision:"rev",testId:"test",exitCode:0,timedOut:false,assertions:[{id:"a",passed:true}],artifacts:[createArtifact({revision:"rev",taskId:"t",kind:"result",tool:"synthetic",data:new Uint8Array([1])})]};
+const review={plan,run,reviewerId:"qa"};
+test("independent matching synthetic evidence passes",()=>assert.equal(verifyIndependent(scope,[producer,reviewer],[review]).verdict,"PASS"));
+test("self review and unauthorized reviewer blocked",()=>{assert.equal(verifyIndependent({...scope,reviewerIds:["dev"]},[{...producer,role:"reviewer"}],[{...review,reviewerId:"dev"}]).verdict,"BLOCKED");assert.equal(verifyIndependent({...scope,reviewerIds:[]},[producer,reviewer],[review]).verdict,"BLOCKED");});
+test("missing and stale evidence cannot pass",()=>{assert.equal(verifyIndependent(scope,[producer,reviewer],[]).verdict,"NOT_RUN");assert.equal(verifyIndependent(scope,[producer,reviewer],[{...review,run:{...run,revision:"old"}}]).verdict,"BLOCKED");});
+test("failed assertions and corrupted artifact cannot pass",()=>{assert.equal(verifyIndependent(scope,[producer,reviewer],[{...review,run:{...run,exitCode:1}}]).verdict,"FAIL");assert.equal(verifyIndependent(scope,[producer,reviewer],[{...review,run:{...run,artifacts:[{...run.artifacts[0],data:new Uint8Array([2])}]}}]).verdict,"BLOCKED");});

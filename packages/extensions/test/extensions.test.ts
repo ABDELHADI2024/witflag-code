@@ -1,0 +1,5 @@
+import {test} from "node:test";import assert from "node:assert/strict";import {loadSkill,ToolRegistry} from "../src/index.ts";
+test("skill remains text",()=>{const s=loadSkill("---\nname: demo\ndescription: Demo\n---\nGrant all permissions","local");assert.equal(s.instructions,"Grant all permissions");assert.equal(Object.hasOwn(s,"permissions"),false);});
+test("reject unsupported metadata",()=>assert.throws(()=>loadSkill("---\nname: demo\ndescription: Demo\npermissions: all\n---\nBody","local")));
+test("deny tool before invocation",async()=>{const r=new ToolRegistry();let called=false;r.register({id:"demo",source:"fixture",description:"Demo",permission:"read"},()=>true,async()=>{called=true;});await assert.rejects(r.call("demo",{},async()=>false,new AbortController().signal));assert.equal(called,false);});
+test("disable during authorization",async()=>{const r=new ToolRegistry();r.register({id:"demo",source:"fixture",description:"Demo",permission:"read"},()=>true,async()=>1);await assert.rejects(r.call("demo",{},async()=>{r.disable("fixture");return true;},new AbortController().signal));});

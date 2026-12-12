@@ -1,0 +1,15 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {Registry} from "../src/index.ts";
+import {recommendModels} from "../src/recommendation.ts";
+import type {Candidate} from "../src/recommendation.ts";
+const a={providerId:"a",modelId:"free"},b={providerId:"b",modelId:"paid"};
+const r=new Registry();r.register({id:"a",async *stream(){throw Error("Unexpected network");}},[{...a,capabilities:["text"]}]);r.register({id:"b",async *stream(){throw Error("Unexpected network");}},[{...b,capabilities:["text","tools"]}]);
+const base={observedAt:1000,availability:"ready" as const,quotaTokens:10000,contextTokens:10000,preference:50};
+const candidates:Candidate[]=[{...base,...a,estimatedCostMicros:0,quality:70},{...base,...b,estimatedCostMicros:100,quality:90}];
+const options={required:[],authorizedRoutes:[a,b],excludedRoutes:[],now:1000,maxAgeMs:1000,requiredTokens:100,budgetMicros:100,preferFree:true};
+test("free eligible model first, quality first when preference disabled",()=>{assert.deepEqual(recommendModels(r,candidates,options)[0].route,a);assert.deepEqual(recommendModels(r,candidates,{...options,preferFree:false})[0].route,b);});
+test("required tools exclude incompatible free model",()=>{assert.deepEqual(recommendModels(r,candidates,{...options,required:["tools"]}).map(x=>x.route),[b]);});
+test("unknown cost or quota, stale observation and exhausted quota excluded",()=>{for(const patch of [{estimatedCostMicros:null},{quotaTokens:null},{quotaTokens:0},{contextTokens:99}])assert.equal(recommendModels(r,[{...candidates[0],...patch}],options).length,0);assert.equal(recommendModels(r,[candidates[0]],{...options,now:2001}).length,0);});
+test("budget and exact route authorization enforced",()=>{assert.deepEqual(recommendModels(r,candidates,{...options,budgetMicros:0}).map(x=>x.route),[a]);assert.equal(recommendModels(r,candidates,{...options,authorizedRoutes:[a],excludedRoutes:[a]}).length,0);});
+test("duplicate candidate rejected",()=>{assert.throws(()=>recommendModels(r,[candidates[0],candidates[0]],options),/Duplicate/);});

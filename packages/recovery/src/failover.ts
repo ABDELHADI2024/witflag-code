@@ -1,0 +1,30 @@
+import {availabilityDecision} from "../../providers/src/availability.ts";
+import type {ProviderFailure} from "../../providers/src/availability.ts";
+import {recommendModels} from "../../providers/src/recommendation.ts";
+import type {Candidate} from "../../providers/src/recommendation.ts";
+import type {Registry,Route} from "../../providers/src/index.ts";
+import {assessContinuity} from "./continuity.ts";
+import type {ContinuitySnapshot} from "./continuity.ts";
+import {switchModel} from "./model-switch.ts";
+type SwitchArgs=Parameters<typeof switchModel>;
+type Ranking=Parameters<typeof recommendModels>[2];
+export async function failover(input:{enabled?:boolean;scope:SwitchArgs[0]["scope"];expectedSequence:number;failedRoute:Route;failure:ProviderFailure;attempts:number;maxAttempts:number;visited:readonly Route[];maxSwitches:number;candidates:readonly Candidate[];ranking:Ranking},store:SwitchArgs[1],registry:Registry,host:SwitchArgs[3],signal:AbortSignal){
+ signal.throwIfAborted();
+ const {failure,...rest}=input;
+ const q=structuredClone(rest);
+ if(q.enabled!==true)return {status:"manual_required" as const};
+ if(!Number.isSafeInteger(q.maxSwitches)||q.maxSwitches<1||q.maxSwitches>5||q.visited.length>q.maxSwitches)throw Error("Invalid switch limit");
+ const s=store.load(q.scope.workspaceId,q.scope.missionId);
+ if(!s||s.checkpoint.sequence!==q.expectedSequence||!host.isIdle()||assessContinuity(s,q.scope).status!=="eligible"||assessContinuity(s,host.currentScope()).status!=="eligible")return {status:"review_required" as const};
+ const key=(r:Route)=>JSON.stringify([r.providerId,r.modelId]);
+ if(key(s.route)!==key(q.failedRoute))return {status:"review_required" as const};
+ const decision=availabilityDecision(failure,{budgetAvailable:q.ranking.budgetMicros>=0,attempts:q.attempts,maxAttempts:q.maxAttempts,now:q.ranking.now,uncertain:false});
+ if(decision.action==="review")return {status:"review_required" as const};
+ if(decision.action==="wait")return {status:"wait" as const,retryAt:decision.retryAt};
+ if(q.visited.length>=q.maxSwitches)return {status:"review_required" as const};
+ const excluded=[...new Map([...q.ranking.excludedRoutes,...q.visited,s.route].map(r=>[key(r),r])).values()];
+ const candidate=recommendModels(registry,q.candidates,{...q.ranking,excludedRoutes:excluded})[0];
+ if(!candidate)return {status:"no_candidate" as const};
+ const selected=await switchModel({scope:q.scope,expectedSequence:q.expectedSequence,destination:candidate.route,required:q.ranking.required},store,registry,host,signal);
+ return {...selected,visited:[...q.visited,{...s.route}]};
+}

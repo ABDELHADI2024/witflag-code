@@ -1,0 +1,51 @@
+name: LOT 1 validation
+on:
+  push:
+    branches:
+      - main
+      - dev/wit-v1-final-cto-audit
+    paths:
+      - ".github/workflows/lot1.yml"
+      - "apps/desktop/**"
+      - "packages/**"
+      - "scripts/**"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lot1-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install Playwright Chromium
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Run unit tests
+        run: npm test
+      - name: Build desktop app
+        run: npm run build --workspace @witflag/desktop
+      - name: Run Electron integration smoke test
+        env:
+          WITFLAG_EVIDENCE_DIR: ${{ runner.temp }}/witflag-electron-smoke
+        run: xvfb-run -a node apps/desktop/tests/smoke.mjs
+      - name: Upload Electron smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lot1-electron-smoke
+          path: ${{ runner.temp }}/witflag-electron-smoke
+          if-no-files-found: ignore
+          retention-days: 7

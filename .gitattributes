@@ -1,0 +1,11 @@
+# Force UTF-8 and LF line endings everywhere (avoid CRLF churn)
+* text=auto eol=lf
+*.md text eol=lf
+*.ts text eol=lf
+*.mjs text eol=lf
+*.tsx text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.cjs text eol=lf
+*.lock binary

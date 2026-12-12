@@ -1,0 +1,11 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {ExperienceHistory} from "../src/experience.ts";
+import {createMemory} from "../src/memory.ts";
+const make=(id:string,kind:"incident"|"decision",revision="rev")=>createMemory({id,kind,revision,scope:{workspaceId:"w",visibility:"project"},sourceId:"task",text:"Synthetic "+id,createdAt:1});
+const setup=()=>{const h=new ExperienceHistory("w");h.add(make("i","incident"),"SQL");h.add(make("d","decision","fix"));h.propose("i","d");return h;};
+const evidence={incidentId:"i",decisionId:"d",revision:"fix",evidenceId:"test1"};
+test("proposals remain unverified until trusted evidence accepted",()=>{const h=setup();assert.equal(h.recurring("SQL")[0].lesson?.status,"proposed");assert.throws(()=>h.verify(evidence,()=>false));h.verify(evidence,()=>true);assert.equal(h.recurring("SQL")[0].lesson?.status,"verified");});
+test("rejects wrong revision and duplicate verification",()=>{const h=setup();assert.throws(()=>h.verify({...evidence,revision:"rev"},()=>true));h.verify(evidence,()=>true);assert.throws(()=>h.verify(evidence,()=>true));});
+test("recurrence uses exact codes and detached results",()=>{const h=setup();h.add(make("j","incident"),"SQL");h.add(make("k","incident"),"OTHER");const rows=h.recurring("SQL");assert.equal(rows.length,2);rows[0].incident.text="changed";assert.equal(h.recurring("SQL")[0].incident.text,"Synthetic i");});
+test("rejects foreign records and invalid associations",()=>{const h=setup();assert.throws(()=>h.add(createMemory({...make("x","incident"),scope:{workspaceId:"other",visibility:"project"}}),"SQL"));assert.throws(()=>h.propose("d","i"));assert.throws(()=>h.add(make("i","incident"),"SQL"));});

@@ -1,0 +1,7 @@
+import React,{useState} from "react";
+export function EditDraft({name,original,onClose,onSave}:{name:string;original:string;onClose:()=>void;onSave:(replacement:string)=>Promise<unknown>}){
+ const [draft,setDraft]=useState(original),[compare,setCompare]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState("");
+ const changed=draft!==original;
+ async function save(){setSaving(true);setError("");try{await onSave(draft);onClose();}catch(e){setError(e instanceof Error?e.message:"Disk save failed.");}finally{setSaving(false);}}
+ return <section className="edit-draft"><h2>Edit draft — {name}</h2><p>Saving requires explicit approval and replaces the file atomically after a conflict check.</p><label>Draft content<textarea aria-label="Draft content" value={draft} maxLength={1048576} disabled={saving} onChange={e=>setDraft(e.target.value)}/></label><p role="status">{saving?"Saving…":changed?"Unsaved draft":"Unchanged"}</p>{error&&<p role="alert">{error}</p>}<div><button disabled={saving} onClick={()=>setCompare(v=>!v)} aria-pressed={compare}>Compare with original</button><button disabled={!changed||saving} onClick={()=>setDraft(original)}>Reset draft</button><button disabled={saving} onClick={onClose}>Close draft</button><button disabled={!changed||saving} onClick={save}>Save to disk</button></div>{compare&&<div className="draft-comparison"><section><h3>Original</h3><pre>{original}</pre></section><section><h3>Proposed</h3><pre>{draft}</pre></section></div>}</section>;
+}

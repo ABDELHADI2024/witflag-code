@@ -1,0 +1,5 @@
+import {test} from "node:test";import assert from "node:assert/strict";import {createHash} from "node:crypto";import {Marketplace} from "../src/index.ts";
+const bytes=new Uint8Array([1]);const candidate={id:"demo",version:"1.0.0",kind:"skill" as const,source:"local",revision:"r1",sha256:createHash("sha256").update(bytes).digest("hex"),license:"MIT"};
+test("staging requires consent",async()=>{const m=new Marketplace();m.add(candidate);await assert.rejects(m.stage("demo","1.0.0",bytes,async()=>false,new AbortController().signal));});
+test("integrity before approval",async()=>{const m=new Marketplace();m.add(candidate);let called=false;await assert.rejects(m.stage("demo","1.0.0",new Uint8Array([2]),async()=>{called=true;return true;},new AbortController().signal));assert.equal(called,false);});
+test("staging copies bytes and metadata",async()=>{const m=new Marketplace();m.add(candidate);const b=Uint8Array.from(bytes);const s=await m.stage("demo","1.0.0",b,async()=>true,new AbortController().signal);b[0]=2;assert.equal(s.bytes[0],1);assert.equal(s.status,"staged");});

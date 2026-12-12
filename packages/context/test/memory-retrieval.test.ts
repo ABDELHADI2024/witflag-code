@@ -1,0 +1,13 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {retrieveMemory} from "../src/memory-retrieval.ts";
+import {createMemory} from "../src/memory.ts";
+import type {MemoryScope} from "../src/memory.ts";
+const q={workspaceId:"w",missionId:"m",agentId:"a",revision:"rev",query:"SQLite",maxBytes:4096,maxRecords:10};
+const own:MemoryScope={workspaceId:"w",missionId:"m",agentId:"a",visibility:"agent"},project:MemoryScope={workspaceId:"w",visibility:"project"};
+const make=(scope:MemoryScope,id:string,text="SQLite")=>createMemory({scope,id,text,kind:"fact",revision:"rev",sourceId:"task",createdAt:1});
+const sources=[{scope:project,records:[make(project,"p")]},{scope:own,records:[make(own,"a")]}];
+test("deduplicates identical text and prefers individual scope on ties",()=>{const r=retrieveMemory(q,sources,()=>true);assert.deepEqual(r.records.map(x=>x.id),["a"]);assert.equal(r.bytes,Buffer.byteLength(r.payload));});
+test("denied records excluded before ranking",()=>{const r=retrieveMemory(q,sources,(_,record)=>record.scope.visibility==="project");assert.deepEqual(r.records.map(x=>x.id),["p"]);});
+test("foreign scope and stale records rejected",()=>{const scope={...own,agentId:"b"};assert.throws(()=>retrieveMemory(q,[{scope,records:[make(scope,"b")]}],()=>true));assert.throws(()=>retrieveMemory(q,[{scope:own,records:[createMemory({...make(own,"a"),revision:"old"})]}],()=>true));});
+test("serialized byte budget and detached authorization",()=>{const r=retrieveMemory({...q,maxBytes:128},sources,()=>true);assert.deepEqual(r.records,[]);assert.ok(r.bytes<=128);const s=retrieveMemory(q,sources,(_,record)=>{record.text="changed";return true;});assert.equal(s.records[0].text,"SQLite");});

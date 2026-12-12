@@ -1,0 +1,10 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {MemoryIndex,memoryTerms} from "../src/memory-index.ts";
+import {createMemory} from "../src/memory.ts";
+const scope={workspaceId:"w",visibility:"project" as const};
+const make=(id:string,text:string)=>createMemory({id,text,scope,revision:"rev",kind:"fact",sourceId:"task",createdAt:1});
+test("normalizes accents case and duplicate terms",()=>assert.deepEqual(memoryTerms("École ECOLE SQLite"),["ecole","sqlite"]));
+test("ranks by distinct matching terms then ID",()=>{const i=new MemoryIndex(scope,"rev");i.add(make("b","SQLite"));i.add(make("a","SQLite"));i.add(make("c","SQLite sécurité"));assert.deepEqual(i.lookup("SQLITE securite").map(x=>[x.record.id,x.matches]),[["c",2],["a",1],["b",1]]);});
+test("rejects wrong scope revision tampering and duplicate",()=>{const i=new MemoryIndex(scope,"rev"),r=make("a","SQLite");i.add(r);for(const x of [r,{...r,text:"changed"},createMemory({...r,revision:"old"}),createMemory({...r,scope:{...scope,workspaceId:"other"}})])assert.throws(()=>i.add(x));assert.equal(i.lookup("sqlite").length,1);});
+test("detached results and bounded queries",()=>{const i=new MemoryIndex(scope,"rev");i.add(make("a","SQLite"));i.lookup("sqlite")[0].record.text="changed";assert.equal(i.lookup("sqlite")[0].record.text,"SQLite");assert.deepEqual(i.lookup("missing"),[]);assert.throws(()=>i.lookup(" "));assert.throws(()=>i.lookup("sqlite",65));});

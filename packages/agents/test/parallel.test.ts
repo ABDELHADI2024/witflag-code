@@ -1,0 +1,13 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {runParallel} from "../src/parallel.ts";
+import type {AgentTask} from "../src/index.ts";
+import type {AgentDefinition} from "../src/definition.ts";
+const agent:AgentDefinition={id:"a",missionId:"m",role:"tester",specialty:"unit",route:{providerId:"p",modelId:"m"},capabilities:[],budgetMicros:0,tokenLimit:100};
+const candidates=["a","b"].map(id=>({agent:{...agent,id},available:true,remainingMicros:0,remainingTokens:100}));
+const tasks:AgentTask[]=["x","y"].map(id=>({id,role:"tester",state:"pending",dependencies:[],resources:[id]}));
+const req=tasks.map(t=>({taskId:t.id,capabilities:[],costMicros:0,tokens:50}));
+test("independent jobs overlap within concurrency",async()=>{let running=0,peak=0;const r=await runParallel("m",tasks,req,candidates,["x","y"],2,new AbortController().signal,async()=>{peak=Math.max(peak,++running);await Promise.resolve();running--;});assert.equal(peak,2);assert.ok(r.tasks.every(t=>t.state==="succeeded"));});
+test("shared resources serialize jobs",async()=>{let running=0,peak=0;await runParallel("m",tasks.map(t=>({...t,resources:["same"]})),req,candidates,["x","y"],2,new AbortController().signal,async()=>{peak=Math.max(peak,++running);await Promise.resolve();running--;});assert.equal(peak,1);});
+test("failure blocks dependent task",async()=>{const r=await runParallel("m",[tasks[0],{...tasks[1],dependencies:["x"]}],req,candidates,["x","y"],2,new AbortController().signal,async()=>{throw Error("synthetic");});assert.deepEqual(r.tasks.map(t=>t.state),["failed","blocked"]);});
+test("pre-aborted run dispatches nothing",async()=>{const ac=new AbortController();ac.abort();let calls=0;const r=await runParallel("m",tasks,req,candidates,["x","y"],2,ac.signal,async()=>{calls++;});assert.equal(calls,0);assert.ok(r.tasks.every(t=>t.state==="cancelled"));});

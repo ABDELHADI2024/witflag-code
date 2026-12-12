@@ -1,0 +1,12 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {domSnapshot} from "../src/dom-snapshot.ts";
+import {prepareInteraction} from "../src/interaction.ts";
+const scope={workspaceId:"w",missionId:"m",sessionId:"s"};
+const snap=domSnapshot(scope,"t",1,[{role:"textbox",label:"Synthetic field",visible:true,enabled:true},{role:"button",label:"Submit",visible:true,enabled:false}]);
+const current={scope,tabId:"t",generation:1,state:"ready" as const,mode:"assisted" as const,sha256:snap.sha256};
+const intent={ref:"e1",sha256:snap.sha256,kind:"fill" as const,value:"synthetic"};
+test("authorized compatible action remains a proposal",()=>{const r=prepareInteraction(current,snap.payload,intent,"agent",()=>true);assert.equal(r.executed,false);assert.equal(r.intent.value,"synthetic");});
+test("rejects stale generation and modified payload",()=>{assert.throws(()=>prepareInteraction({...current,generation:2},snap.payload,intent,"agent",()=>true));assert.throws(()=>prepareInteraction(current,snap.payload+" ",intent,"agent",()=>true));});
+test("rejects disabled elements and incompatible actions",()=>{assert.throws(()=>prepareInteraction(current,snap.payload,{...intent,ref:"e2",kind:"click",value:undefined},"agent",()=>true));assert.throws(()=>prepareInteraction(current,snap.payload,{...intent,kind:"click",value:undefined},"agent",()=>true));});
+test("requires approval and control mode, bounds values",()=>{assert.throws(()=>prepareInteraction(current,snap.payload,intent,"agent",()=>false));assert.throws(()=>prepareInteraction({...current,mode:"manual"},snap.payload,intent,"agent",()=>true));assert.throws(()=>prepareInteraction(current,snap.payload,{...intent,value:"x".repeat(4097)},"agent",()=>true));});

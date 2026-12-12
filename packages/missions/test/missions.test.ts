@@ -1,0 +1,12 @@
+import {test} from "node:test";import assert from "node:assert/strict";
+import {approve,approvedIds,revise,progress,validatePlan,kanban} from "../src/index.ts";
+import type {Plan,PlannedTask} from "../src/index.ts";
+const task=(id:string,risk:PlannedTask["risk"]="routine"):PlannedTask=>({id,title:id,role:"executor",risk,state:"pending",resources:[],dependencies:[],acceptance:["works"]});
+const p:Plan={projectId:"p",missionId:"m",revision:1,goal:"fixture",tasks:[task("a"),task("b","sensitive")]};
+test("auto excludes sensitive",()=>assert.deepEqual(approve(p,[],"auto",1).taskIds,["a"]));
+test("auto limit",()=>assert.throws(()=>approve(p,[],"auto",0)));
+test("edit invalidates approval",()=>assert.throws(()=>approvedIds(revise(p,p.tasks),approve(p,["a"],"selected"))));
+test("hierarchy cycle",()=>assert.throws(()=>validatePlan({...p,tasks:[{...task("a"),parentId:"a"}]})));
+test("progress requires revision and evidence",()=>assert.equal(progress(p,"new",[{revision:"old",taskId:"a",criterion:"works",verdict:"PASS",artifactIds:["x"]}]).passed,0));
+test("conflicting evidence does not pass",()=>assert.equal(progress(p,"r",[{revision:"r",taskId:"a",criterion:"works",verdict:"PASS",artifactIds:["x"]},{revision:"r",taskId:"a",criterion:"works",verdict:"FAIL",artifactIds:["y"]}]).passed,0));
+test("kanban",()=>assert.deepEqual(kanban(p.tasks).pending,["a","b"]));

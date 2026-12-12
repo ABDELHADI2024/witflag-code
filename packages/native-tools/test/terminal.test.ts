@@ -1,0 +1,4 @@
+import {test} from "node:test";import assert from "node:assert/strict";import {Gateway} from "../../gateway/src/index.ts";import {TerminalEngine} from "../src/terminal.ts";
+const signal=new AbortController().signal;
+function gateway(allowed:boolean){return new Gateway({policy:{capabilities:["terminal.execute"]},budgetMicros:0,approve:async()=>allowed,audit:async()=>{}});}
+test("only registered approved command reaches host",async()=>{const e=new TerminalEngine();e.register({id:"version",executable:"fixture",args:["--version"],timeoutMs:1000});let calls=0;const host={run:async()=>{calls++;return {exitCode:0,stdout:"fixture",stderr:"",timedOut:false};}};await assert.rejects(e.execute("unknown","fixture",gateway(true),host,signal));await assert.rejects(e.execute("version","fixture",gateway(false),host,signal));assert.equal(calls,0);assert.equal((await e.execute("version","fixture",gateway(true),host,signal)).exitCode,0);assert.equal(calls,1);});

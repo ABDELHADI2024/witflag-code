@@ -1,0 +1,11 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {defineAgent} from "../src/definition.ts";
+import type {AgentDefinition} from "../src/definition.ts";
+const route={providerId:"local",modelId:"model"};
+const a:AgentDefinition={id:"agent",missionId:"m",role:"tester",specialty:"unit",route,capabilities:["workspace.read"],budgetMicros:0,tokenLimit:100};
+const limits={missionId:"m",routes:[route],capabilities:["workspace.read"] as const,budgetMicros:0,tokenLimit:1000};
+test("definition snapshots route and permissions",()=>{const d=defineAgent(a,limits);assert.deepEqual(d,a);assert.notEqual(d.route,a.route);assert.notEqual(d.capabilities,a.capabilities);});
+test("reject role mismatch and unauthorized route",()=>{assert.throws(()=>defineAgent({...a,specialty:"frontend"},limits));assert.throws(()=>defineAgent({...a,route:{...route,modelId:"other"}},limits));});
+test("reject permission escalation and duplicate permissions",()=>{assert.throws(()=>defineAgent({...a,capabilities:["workspace.write"]},limits));assert.throws(()=>defineAgent({...a,capabilities:["workspace.read","workspace.read"]},limits));});
+test("reject budget and mission violations",()=>{assert.throws(()=>defineAgent({...a,budgetMicros:1},limits));assert.throws(()=>defineAgent({...a,tokenLimit:1001},limits));assert.throws(()=>defineAgent({...a,missionId:"other"},limits));});

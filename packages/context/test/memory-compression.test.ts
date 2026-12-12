@@ -1,0 +1,11 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {compressMemory} from "../src/memory-compression.ts";
+import {createMemory} from "../src/memory.ts";
+import type {MemoryInput} from "../src/memory.ts";
+const scope={workspaceId:"w",missionId:"m",agentId:"a",visibility:"agent" as const};
+const make=(id:string,kind:MemoryInput["kind"],text="Synthetic knowledge")=>createMemory({id,kind,text,scope,revision:"rev",sourceId:"task",createdAt:1});
+test("prioritizes decisions and preserves complete original records",()=>{const d=make("d","decision"),f=make("f","fact");const budget=compressMemory([d],scope,"rev",65536).bytes;const r=compressMemory([f,d],scope,"rev",budget);assert.deepEqual(JSON.parse(r.payload).records,[d]);assert.equal(r.omitted,1);});
+test("deduplicates exact canonical records",()=>{const d=make("d","decision");const r=compressMemory([d,d],scope,"rev",65536);assert.equal(r.included,1);assert.equal(r.omitted,1);});
+test("byte cap handles Unicode without truncating records",()=>{const r=compressMemory([make("d","decision","é".repeat(1000))],scope,"rev",256);assert.equal(r.included,0);assert.ok(r.bytes<=256);});
+test("rejects tampered stale and foreign records",()=>{const d=make("d","decision");for(const r of [{...d,text:"changed"},createMemory({...d,revision:"old"}),createMemory({...d,scope:{...scope,agentId:"b"}})])assert.throws(()=>compressMemory([r],scope,"rev",65536));});

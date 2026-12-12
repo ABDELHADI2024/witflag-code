@@ -1,0 +1,11 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {DelegationTree} from "../src/delegation.ts";
+import type {AgentDefinition} from "../src/definition.ts";
+const root:AgentDefinition={id:"root",missionId:"m",role:"planner",specialty:"task",route:{providerId:"p",modelId:"m"},capabilities:["workspace.read","spending.incur"],budgetMicros:100,tokenLimit:1000};
+const limits={missionId:"m",routes:[root.route],capabilities:root.capabilities,budgetMicros:100,tokenLimit:1000};
+const child:AgentDefinition={...root,id:"child",role:"tester",specialty:"unit",budgetMicros:40,tokenLimit:400};
+test("delegation partitions parent allocation",()=>{const t=new DelegationTree(root,limits);t.delegate("root",child);assert.equal(t.snapshot()[0].remainingMicros,60);assert.equal(t.snapshot()[0].remainingTokens,600);assert.throws(()=>t.delegate("root",{...child,id:"other",tokenLimit:601}));});
+test("delegation rejects escalation and cross mission",()=>{const t=new DelegationTree(root,limits);assert.throws(()=>t.delegate("root",{...child,capabilities:["workspace.write"]}));assert.throws(()=>t.delegate("root",{...child,missionId:"other"}));assert.throws(()=>t.delegate("root",{...child,route:{...child.route,modelId:"other"}}));assert.equal(t.snapshot().length,1);});
+test("depth and capacity are bounded",()=>{const t=new DelegationTree(root,limits,2,1);t.delegate("root",child);assert.throws(()=>t.delegate("child",{...child,id:"grandchild"}));assert.throws(()=>t.delegate("root",{...child,id:"other"}));});
+test("duplicate IDs cannot form cycles or consume allocation",()=>{const t=new DelegationTree(root,limits);assert.throws(()=>t.delegate("root",{...child,id:"root"}));assert.equal(t.snapshot()[0].remainingMicros,100);const a=t.delegate("root",child);a.id="changed";assert.equal(t.snapshot()[1].agent.id,"child");});

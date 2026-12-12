@@ -1,0 +1,11 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createNvidiaProvider,parseGpuInventory,parseStream} from "../src/index.ts";
+const signal=new AbortController().signal;
+const request={modelId:"verified-fixture",messages:[],signal};
+test("GPU inventory",()=>assert.deepEqual(parseGpuInventory("GPU fixture, 8192, 555.1"),[{name:"GPU fixture",memoryMiB:8192,driverVersion:"555.1"}]));
+test("invalid inventory",()=>assert.throws(()=>parseGpuInventory("GPU, N/A, 555")));
+test("network denied before credentials",async()=>{const p=createNvidiaProvider({policy:{capabilities:[]},verifiedModelIds:new Set([request.modelId]),authorize:async()=>true,getKey:async()=>{throw new Error("unexpected key access");}});await assert.rejects(async()=>{for await(const e of p.stream(request))void e;},/Network denied/);});
+test("unverified model rejected",async()=>{const p=createNvidiaProvider({policy:{capabilities:[]},verifiedModelIds:new Set(),authorize:async()=>true,getKey:async()=>""});await assert.rejects(async()=>{for await(const e of p.stream(request))void e;},/Unverified model/);});
+test("parse fragmented SSE",async()=>{const enc=new TextEncoder();const body=new ReadableStream<Uint8Array>({start(c){c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"hel'));c.enqueue(enc.encode('lo"}}]}\n\ndata: [DONE]\n\n'));c.close();}});const events=[];for await(const e of parseStream(body,signal))events.push(e);assert.deepEqual(events,[{type:"text",text:"hello"},{type:"done"}]);});
+test("incomplete stream fails",async()=>{const body=new ReadableStream<Uint8Array>({start(c){c.close();}});await assert.rejects(async()=>{for await(const e of parseStream(body,signal))void e;},/Incomplete/);});

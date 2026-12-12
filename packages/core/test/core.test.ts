@@ -1,0 +1,10 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readyTasks,blockedTasks,transition,validateGraph} from "../src/index.ts";
+import type {Task} from "../../contracts/src/index.ts";
+const task=(id:string,dependencies:string[]=[],state:Task["state"]="pending"):Task=>({id,dependencies,state});
+test("independent tasks ready; dependents wait",()=>assert.deepEqual(readyTasks([task("a"),task("b",["a"]),task("c")]).map(t=>t.id),["a","c"]));
+test("failure propagates only to dependents",()=>assert.deepEqual(blockedTasks([task("a",[],"failed"),task("b",["a"]),task("c",["b"]),task("d")]).map(t=>t.id),["b","c"]));
+test("reject cycles and missing dependencies",()=>{assert.throws(()=>validateGraph([task("a",["a"])]));assert.throws(()=>validateGraph([task("a",["b"])]));});
+test("reject invalid transitions",()=>assert.throws(()=>transition(task("a"),"succeeded")));
+test("valid transition is immutable",()=>{const a=task("a");assert.equal(transition(a,"running").state,"running");assert.equal(a.state,"pending");});

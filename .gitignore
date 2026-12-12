@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+# Outputs
+dist/
+build/
+out/
+target/
+coverage/
+playwright-report/
+test-results/
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# Local state
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+
+apps/desktop/workspace-host.cjs

@@ -1,0 +1,3 @@
+import {test} from "node:test";import assert from "node:assert/strict";import {createArtifact,verifyArtifact} from "../src/index.ts";
+test("redact before hashing",()=>{const a=createArtifact({revision:"r",taskId:"t",kind:"log",tool:"fixture",data:new TextEncoder().encode("token=secret-value")});assert.equal(new TextDecoder().decode(a.data),"token=[REDACTED]");assert.ok(verifyArtifact(a.manifest,a.data));});
+test("tampering detected",()=>{const a=createArtifact({revision:"r",taskId:"t",kind:"result",tool:"fixture",data:new Uint8Array([1])});assert.equal(verifyArtifact(a.manifest,new Uint8Array([2])),false);});
