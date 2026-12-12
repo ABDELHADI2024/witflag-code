@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
-import {inspectGit} from '../src/git.mjs';
+import {inspectGit,commitGit} from '../src/git.mjs';
 
 test('Git inspection reads real repository and refuses nested workspace',async()=>{
  const candidates=execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8'}).trim().split(/\r?\n/);
@@ -42,5 +42,25 @@ test('Git diff and history inspect actual commits without modifying files',async
   assert.match(log.history,/Initial fixture/);
   assert.equal(run(['status','--porcelain']),before);
   await assert.rejects(inspectGit(root,git,{action:'reset'}),/Unsupported Git inspection/);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('Controlled commit requires approval and rejects changed staging',async()=>{
+ const git=execFileSync(process.platform==='win32'?'where.exe':'which',['git'],{encoding:'utf8'}).trim().split(/\r?\n/).find(p=>isAbsolute(p)&&!/\.(cmd|bat)$/i.test(p));
+ assert.ok(git);
+ const root=await mkdtemp(join(tmpdir(),'witflag-commit-'));
+ const run=args=>execFileSync(git,args,{cwd:root,encoding:'utf8'}).trim();
+ try{
+  run(['init','-b','main']);run(['config','user.name','Fixture']);run(['config','user.email','fixture@example.invalid']);
+  await writeFile(join(root,'sample.txt'),'original\n');run(['add','sample.txt']);run(['-c','commit.gpgsign=false','commit','-m','Initial']);
+  const head=run(['rev-parse','HEAD']);
+  await writeFile(join(root,'sample.txt'),'second\n');run(['add','sample.txt']);
+  await assert.rejects(commitGit(root,git,{message:'Denied',approve:async()=>false}),/Commit denied/);
+  assert.equal(run(['rev-parse','HEAD']),head);
+  await assert.rejects(commitGit(root,git,{message:'Changed',approve:async()=>{await writeFile(join(root,'sample.txt'),'third\n');run(['add','sample.txt']);return true;}}),/Staged changes or HEAD changed/);
+  assert.equal(run(['rev-parse','HEAD']),head);
+  const result=await commitGit(root,git,{message:'Approved',approve:async p=>{assert.deepEqual(p.paths,['sample.txt']);assert.match(p.diff,/\+third/);return true;}});
+  assert.equal(result.head,run(['rev-parse','HEAD']));assert.notEqual(result.head,head);
+  assert.equal(run(['log','-1','--format=%s']),'Approved');
  }finally{await rm(root,{recursive:true,force:true});}
 });
