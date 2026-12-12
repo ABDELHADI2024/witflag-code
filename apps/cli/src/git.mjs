@@ -47,3 +47,11 @@ export async function commitGit(workspace,executable,{message,approve,signal=Abo
  if(tree!==before.tree)throw Error('Committed tree differs from approved tree; inspect repository');
  return {root,head,paths:before.paths};
 }
+
+export async function gitCheckpoint(workspace,executable,{signal=AbortSignal.timeout(15000),audit}={}){
+ const {root,run}=await gitHost(workspace,executable,{signal,audit});
+ const head=(await run(['rev-parse','HEAD'])).trim();
+ const entries=(await run(['--no-optional-locks','status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none'])).split('\0').filter(Boolean);
+ if((await run(['rev-parse','HEAD'])).trim()!==head)throw Error('HEAD changed during checkpoint');
+ return {root,head,clean:entries.length===0,entries};
+}
