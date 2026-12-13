@@ -60,7 +60,8 @@ export function wrapText(text, width) {
 }
 
 const HELP = [
-  'ctrl+p           command palette',
+  'ctrl+p           command palette (arrows + Enter, Esc closes)',
+  'ctrl+b           toggle session sidebar',
   '/help            show this help',
   '/status          provider, model, workspace and session',
   '/models          pick a model (type to filter, arrows + Enter)',
@@ -69,6 +70,8 @@ const HELP = [
   '/providers       list providers',
   '/login PROVIDER  store an API key (masked input)',
   '/code TASK       run the coding agent on the workspace (diff approval in-interface)',
+  '/sessions        reopen a saved session (same provider/model)',
+  '/sidebar         toggle the session sidebar',
   '/clear           clear conversation',
   '/exit            quit (Ctrl-C twice also quits)',
 ].join('\n');
@@ -77,20 +80,28 @@ const PALETTE = [
   { label: '/help', hint: 'show commands', run: 'submit:/help' },
   { label: '/status', hint: 'provider / model / workspace', run: 'submit:/status' },
   { label: '/models', hint: 'select model', run: 'submit:/models' },
+  { label: '/model …', hint: 'switch model by id', run: 'prefill:/model ' },
   { label: '/login nvidia', hint: 'store API key (masked)', run: 'prefill:/login nvidia' },
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
+  { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
+  { label: '/sidebar', hint: 'toggle session sidebar (ctrl+b)', run: 'submit:/sidebar' },
   { label: '/clear', hint: 'clear conversation', run: 'submit:/clear' },
   { label: '/exit', hint: 'quit', run: 'submit:/exit' },
 ];
+const SIDEBAR_MIN_COLS = 100;
+const SIDEBAR_WIDTH = 26;
 
 export async function runInterface({
   provider, model, workspace, allowRead = false, allowWrite = false,
-  session, input = process.stdin, output = process.stdout,
+  session, listSessions: listSessionsHook, loadSession: loadSessionHook,
+  input = process.stdin, output = process.stdout,
   request = ask, discover = listModels, agent = inspectAgent,
   storeSecret = (p, s) => lazyVault.set(p, s),
   hasCredential = async p => { try { await resolveCredential(p, { vault: lazyVault }); return true; } catch { return false; } },
 } = {}) {
+  const listSessions = listSessionsHook ?? (typeof session?.list === 'function' ? () => session.list() : null);
+  const loadSession = loadSessionHook ?? (typeof session?.loadById === 'function' ? id => session.loadById(id) : null);
   if (!Object.hasOwn(providerCatalog, provider) || !/^[A-Za-z0-9._:/-]{1,256}$/.test(model ?? ''))
     throw Error('Valid --provider and --model required');
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
@@ -99,17 +110,33 @@ export async function runInterface({
     provider, model, workspace: workspace || null,
     messages: [], input: '', cursor: 0, historyNav: [], histIdx: -1,
     busy: false, status: 'Ready', mode: 'input', // input|secret|picker|palette|approve
-    secretProvider: null, picker: null, pickerIdx: 0, filter: '',
+    secretProvider: null, picker: null, pickerEntries: null, pickerType: 'model', pickerIdx: 0, filter: '',
     pendingApprove: null, active: null, turns: 0, quit: false,
+    sidebarOpen: true, savedSessions: [],
+    files: new Map(), // path -> 'proposed' | 'modified' (this session only)
+    diffPanel: null, // {path, lines, scroll} while an approval is pending
   };
   let history = [];
   try { history = session ? session.load() : []; } catch { history = []; }
-  state.turns = Math.floor(history.length / 2);
   const sessionFixed = Boolean(session);
-  for (let i = 0; i + 1 < history.length; i += 2) {
-    if (history[i]?.role === 'user') state.messages.push({ role: 'user', text: clear(history[i].content ?? '') });
-    if (history[i + 1]?.role === 'assistant') state.messages.push({ role: 'assistant', text: clear(history[i + 1].content ?? '') });
-  }
+  const sessionLabel = sessionFixed ? (session.id ?? 'persistent') : null;
+  const loadHistoryInto = h => {
+    history = Array.isArray(h) ? h : [];
+    state.turns = Math.floor(history.length / 2);
+    state.messages = [];
+    for (let i = 0; i + 1 < history.length; i += 2) {
+      if (history[i]?.role === 'user') state.messages.push({ role: 'user', text: clear(history[i].content ?? '') });
+      if (history[i + 1]?.role === 'assistant') state.messages.push({ role: 'assistant', text: clear(history[i + 1].content ?? '') });
+    }
+  };
+  loadHistoryInto(history);
+  const refreshSavedSessions = () => {
+    if (!listSessions) { state.savedSessions = []; return state.savedSessions; }
+    try { state.savedSessions = listSessions() ?? []; }
+    catch { state.savedSessions = []; }
+    return state.savedSessions;
+  };
+  refreshSavedSessions();
   const say = (role, text) => { state.messages.push({ role, text: clear(text) }); render(); };
 
   const size = () => ({ rows: Math.max(10, output.rows || 24), cols: Math.max(28, output.columns || 80) });
@@ -153,14 +180,58 @@ export async function runInterface({
     return out;
   }
 
+  function sidebarLines(width, bodyRows) {
+    const w = Math.max(8, width - 2);
+    const lines = [paintHex('SESSION', THEME.primary)];
+    lines.push(terminalText(sessionFixed ? String(sessionLabel) : 'temporary'));
+    lines.push(terminalText(`${state.provider}`));
+    lines.push(terminalText(`${state.model}`));
+    lines.push(terminalText(`turns ${state.turns}`));
+    lines.push('');
+    lines.push(paintHex('FILES', THEME.primary));
+    if (!state.files.size) lines.push(paintHex('  none', THEME.muted));
+    for (const [path, kind] of state.files) {
+      const marker = kind === 'modified' ? '●' : '◌';
+      const word = kind === 'modified' ? 'modified' : 'proposed';
+      lines.push(`${marker} ${terminalText(path)} ${paintHex(word, kind === 'modified' ? THEME.success : THEME.warning)}`);
+    }
+    lines.push('');
+    lines.push(paintHex('SAVED SESSIONS', THEME.primary));
+    if (!listSessions) lines.push(paintHex('  temporary session', THEME.muted));
+    else if (!state.savedSessions.length) lines.push(paintHex('  none', THEME.muted));
+    else for (const s of state.savedSessions.slice(0, 8)) {
+      const here = sessionFixed && String(s.id) === String(sessionLabel) ? ' ●' : '';
+      lines.push(terminalText(`${s.id} · ${s.provider}/${s.model}${here}`));
+    }
+    if (state.savedSessions.length > 8) lines.push(terminalText(`… +${state.savedSessions.length - 8} more`));
+    lines.push('');
+    lines.push(paintHex('ctrl+b sidebar · /sessions reopen', THEME.muted));
+    return lines.slice(0, bodyRows).map(l => truncateVisible(l, w));
+  }
+
+  function diffPanelLines(width, bodyRows) {
+    const panel = state.diffPanel;
+    if (!panel) return [];
+    const lines = [paintHex(`Diff · ${terminalText(panel.path)}`, THEME.primary)];
+    const view = Math.max(1, bodyRows - 2);
+    const maxScroll = Math.max(0, panel.lines.length - view);
+    panel.scroll = Math.min(Math.max(0, panel.scroll), maxScroll);
+    for (const l of panel.lines.slice(panel.scroll, panel.scroll + view)) {
+      lines.push(paintHex(truncateVisible(terminalText(l), Math.max(1, width)), l.startsWith('+') ? THEME.success : l.startsWith('-') ? THEME.error : THEME.warning));
+    }
+    if (panel.lines.length > view) lines.push(paintHex(`↑↓ scroll ${panel.scroll + 1}–${Math.min(panel.lines.length, panel.scroll + view)}/${panel.lines.length}`, THEME.muted));
+    return lines;
+  }
+
   function dialogLines(width, bodyRows) {
     const isPalette = state.mode === 'palette';
-    const title = isPalette ? 'Commands' : 'Select model';
+    const isSessions = state.mode === 'picker' && state.pickerType === 'session';
+    const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : 'Select model';
     const items = filteredPicker();
     const boxW = Math.min(width - 2, 64);
     const inner = boxW - 4;
     const lines = [paintHex('╭─ ' + title + ' ' + '─'.repeat(Math.max(0, boxW - title.length - 5)) + '╮', THEME.border)];
-    const view = Math.max(3, bodyRows - 4);
+    const view = Math.max(3, bodyRows - (isPalette ? 5 : 4));
     let start = Math.max(0, Math.min(state.pickerIdx - view + 1, Math.max(0, items.length - view)));
     for (const item of items.slice(start, start + view)) {
       const idx = items.indexOf(item);
@@ -169,8 +240,9 @@ export async function runInterface({
     }
     if (!items.length) lines.push(paintHex('│ ', THEME.border) + paintHex('  no matches', THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     lines.push(paintHex('├─ ' + '─'.repeat(Math.max(0, boxW - 5)) + '┤', THEME.border));
-    const search = state.filter || (isPalette ? 'Type to filter…' : 'Search models');
+    const search = state.filter || (isPalette ? 'Type to filter…' : isSessions ? 'Search sessions' : 'Search models');
     lines.push(paintHex('│ ', THEME.border) + paintHex(search, state.filter ? THEME.text : THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
+    if (isPalette) lines.push(paintHex('│ ', THEME.border) + paintHex('↑↓ navigate · Enter run · Esc close · ctrl+p close', THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     lines.push(paintHex('╰─ ' + '─'.repeat(Math.max(0, boxW - 5)) + '╯', THEME.border));
     return lines;
   }
@@ -181,17 +253,32 @@ export async function runInterface({
     const logo = paintHex('WITFLAG', THEME.primary) + paintHex('CODE', THEME.muted);
     const header = `${paintHex('█', THEME.primary)} ${logo}  ${paintHex(`${state.provider}/${state.model}`, THEME.secondary)}`
       + (state.workspace ? paint(` · ${terminalText(state.workspace)}`, DIM) : '')
-      + paint(` · ${sessionFixed ? 'session' : 'temporary'} · turns ${state.turns}`, DIM);
+      + paint(` · ${sessionFixed ? `session ${terminalText(String(sessionLabel))}` : 'temporary'} · turns ${state.turns}`, DIM);
     const status = paintHex(state.busy ? '◌ ' : '●', state.busy ? THEME.warning : THEME.success) + ' ' + terminalText(state.status);
+    const inDialog = state.mode === 'picker' || state.mode === 'palette';
+    const sidebarVisible = state.sidebarOpen && !inDialog && cols >= SIDEBAR_MIN_COLS;
+    const mainCols = sidebarVisible ? Math.max(20, cols - SIDEBAR_WIDTH - 1) : cols;
     let area;
-    if (state.mode === 'picker' || state.mode === 'palette') {
+    if (inDialog) {
       area = dialogLines(cols, bodyRows);
       while (area.length < bodyRows) area.push('');
+    } else if (state.mode === 'approve' && state.diffPanel) {
+      area = diffPanelLines(mainCols, bodyRows - 1);
+      while (area.length < bodyRows - 1) area.push('');
+      area.push(paintHex('Apply this edit?  [y] approve · [N] refuse · ↑↓ scroll', THEME.primary));
     } else {
-      const lines = messageLines(cols);
+      const lines = messageLines(mainCols);
       area = lines.slice(-bodyRows);
       while (area.length < bodyRows) area.push('');
       if (state.mode === 'approve') area[bodyRows - 1] = paintHex('Apply this edit?  [y] approve · [N] refuse', THEME.primary);
+    }
+    if (sidebarVisible) {
+      const side = sidebarLines(SIDEBAR_WIDTH, bodyRows);
+      while (side.length < bodyRows) side.push('');
+      area = area.map((l, idx) => {
+        const padded = l + ' '.repeat(Math.max(0, mainCols - visibleLen(l)));
+        return truncateVisible(padded, mainCols) + paintHex(' │ ', THEME.border) + (side[idx] ?? '');
+      });
     }
     const boxW = cols - 2;
     const top = paintHex('╭' + '─'.repeat(boxW) + '╮', THEME.border);
@@ -201,9 +288,11 @@ export async function runInterface({
     else { shown = paintHex('Ask anything…  "/help" for commands', THEME.muted); promptVisible = 0; }
     const mid = paintHex('│ ', THEME.border) + paintHex('› ', THEME.primary) + truncateVisible(String(shown), boxW - promptVisible - 1) + paintHex(' │', THEME.border);
     const bot = paintHex('╰' + '─'.repeat(boxW) + '╯', THEME.border);
-    const footer = state.busy
-      ? paintHex('esc interrupt', THEME.muted)
-      : paintHex('ctrl+p commands', THEME.muted) + paint(' · ', DIM) + paintHex('/models model', THEME.muted) + paint(' · ', DIM) + paintHex('/code task', THEME.muted) + paint(' · ', DIM) + paintHex('esc cancel', THEME.muted);
+    const footer = state.mode === 'approve'
+      ? paintHex('↑↓ scroll diff · y approve · N refuse · esc refuse', THEME.muted)
+      : state.busy
+        ? paintHex('esc interrupt', THEME.muted)
+        : paintHex('ctrl+p commands', THEME.muted) + paint(' · ', DIM) + paintHex('ctrl+b sidebar', THEME.muted) + paint(' · ', DIM) + paintHex('/models model', THEME.muted) + paint(' · ', DIM) + paintHex('/code task', THEME.muted) + paint(' · ', DIM) + paintHex('esc cancel', THEME.muted);
     const lines = [header, status, ...area.map(l => truncateVisible(l, cols)), top, mid, bot, footer].slice(0, rows);
     while (lines.length < rows) lines.push('');
     let frame = ESC + '[H';
@@ -227,13 +316,28 @@ export async function runInterface({
     resolveDone();
   };
 
-  const requestApproval = (label, renderText) => new Promise(resolve => {
+  const requestApproval = (label, renderText, path = null) => new Promise(resolve => {
+    const filePath = path ? String(path) : null;
+    if (filePath && state.files.get(filePath) !== 'modified') state.files.set(filePath, 'proposed');
+    state.diffPanel = { path: filePath ?? label, lines: String(renderText).split('\n'), scroll: 0 };
     say('diff', renderText);
     state.mode = 'approve';
-    state.pendingApprove = { resolve, label };
+    state.pendingApprove = { resolve, label, path: filePath };
     state.status = 'Waiting for approval…';
     render();
   });
+  const settleApproval = approved => {
+    const p = state.pendingApprove;
+    if (!p) return;
+    state.pendingApprove = null;
+    state.mode = 'input';
+    state.diffPanel = null;
+    if (p.path) {
+      if (approved) state.files.set(p.path, 'modified');
+      else if (state.files.get(p.path) === 'proposed') state.files.delete(p.path);
+    }
+    p.resolve(approved);
+  };
 
   async function runChat(text) {
     state.busy = true; state.status = `Thinking · ${state.provider}/${state.model}`;
@@ -252,6 +356,7 @@ export async function runInterface({
       const next = [...history, { role: 'user', content: text }, { role: 'assistant', content: finalText }].slice(-126);
       while (next.length > 2 && Buffer.byteLength(JSON.stringify(next)) > 2097152) next.splice(0, 2);
       if (session) session.save(next);
+      refreshSavedSessions();
       history = next; state.turns = Math.floor(history.length / 2);
       if (usage) say('system', `Tokens: ${usage.inputTokens} in / ${usage.outputTokens} out`);
     } catch {
@@ -277,13 +382,14 @@ export async function runInterface({
         request,
         onActivity: e => { if (e?.phase && e.phase !== 'thinking') say('system', `[agent] ${clear(JSON.stringify(e))}`); state.status = `Agent · ${e?.phase ?? ''}`; render(); },
         onText: t => say('assistant', t),
-        approveEdit: async p => requestApproval('edit', renderDiff(p)),
-        approveCreate: async p => requestApproval('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`),
+        approveEdit: async p => requestApproval('edit', renderDiff(p), p.path),
+        approveCreate: async p => requestApproval('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`, p.path ?? p.name),
       });
       say('system', `Agent finished: ${clear(JSON.stringify(result))}`);
     } catch {
       say('error', 'Agent failed or cancelled; no unapproved change was applied');
     } finally {
+      if (state.pendingApprove) settleApproval(false);
       state.active = null; state.busy = false; state.status = 'Ready';
       if (state.mode === 'approve') state.mode = 'input';
       render();
@@ -304,16 +410,32 @@ export async function runInterface({
     }
     if (cmd === '/providers') { say('system', Object.keys(providerCatalog).join('\n')); return; }
     if (cmd === '/clear') {
-      state.messages = []; history = []; state.turns = 0;
+      state.messages = []; history = []; state.turns = 0; state.files.clear();
       if (session) session.save([]);
+      refreshSavedSessions();
       say('system', 'History cleared'); return;
+    }
+    if (cmd === '/sidebar') {
+      state.sidebarOpen = !state.sidebarOpen;
+      say('system', `Sidebar ${state.sidebarOpen ? 'shown' : 'hidden'}`); return;
+    }
+    if (cmd === '/sessions') {
+      if (!listSessions || !loadSession) {
+        say('error', 'No saved-session store in this session (launch with --session and --session-db to reopen sessions)'); return;
+      }
+      const entries = refreshSavedSessions();
+      if (!entries.length) { say('system', 'No saved sessions'); return; }
+      state.pickerEntries = entries;
+      state.picker = entries.map(s => `${s.id} · ${s.provider}/${s.model}`);
+      state.pickerType = 'session'; state.filter = ''; state.pickerIdx = 0; state.mode = 'picker';
+      render(); return;
     }
     if (cmd === '/models') {
       state.busy = true; state.status = 'Discovering models…'; render();
       const controller = new AbortController(); state.active = controller;
       try {
         const result = await discover(state.provider, { signal: controller.signal });
-        state.picker = result.models.slice(0, 100); state.filter = '';
+        state.picker = result.models.slice(0, 100); state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
         state.pickerIdx = Math.max(0, state.picker.indexOf(state.model));
         state.mode = 'picker';
         if (!state.picker.length) say('error', 'No models returned');
@@ -330,7 +452,7 @@ export async function runInterface({
         };
         if (FALLBACK[state.provider] && /credential|API_KEY|vault/i.test(why)) {
           say('system', `Live discovery unavailable (${why}). Showing verified ${state.provider} candidates — run /login ${state.provider} for the full live list.`);
-          state.picker = FALLBACK[state.provider]; state.filter = '';
+          state.picker = FALLBACK[state.provider]; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
           state.pickerIdx = Math.max(0, state.picker.indexOf(state.model));
           state.mode = 'picker';
         } else {
@@ -372,6 +494,7 @@ export async function runInterface({
 
   function openDialog(mode) {
     state.mode = mode; state.filter = ''; state.pickerIdx = 0;
+    state.pickerType = 'model'; state.pickerEntries = null;
     render();
   }
 
@@ -379,8 +502,23 @@ export async function runInterface({
     const items = filteredPicker();
     const chosen = items[state.pickerIdx];
     const wasPalette = state.mode === 'palette';
-    state.mode = 'input'; state.picker = null; state.filter = '';
+    const wasSession = state.mode === 'picker' && state.pickerType === 'session';
+    const sessionEntries = state.pickerEntries;
+    state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
     if (!chosen) { render(); return; }
+    if (wasSession) {
+      const entry = (sessionEntries ?? []).find(s => `${s.id} · ${s.provider}/${s.model}` === chosen);
+      if (!entry || !loadSession) { say('error', 'Saved session unavailable'); render(); return; }
+      if (entry.provider !== state.provider || entry.model !== state.model) {
+        say('system', `Session ${entry.id} uses ${entry.provider}/${entry.model}; restart witflag with that provider/model to reopen it`);
+        render(); return;
+      }
+      try {
+        loadHistoryInto(loadSession(entry.id));
+        say('system', `Session reopened: ${entry.id}`);
+      } catch { say('error', `Could not reopen session ${entry.id}`); }
+      render(); return;
+    }
     if (wasPalette) {
       const item = PALETTE.find(p => p.label === chosen);
       if (item?.run.startsWith('prefill:')) {
@@ -417,23 +555,37 @@ export async function runInterface({
       if (ch === ESC) {
         const seq = s.slice(i, i + 3);
         const inDialog = state.mode === 'picker' || state.mode === 'palette';
+        const pageSeq = s.slice(i, i + 4);
+        if (pageSeq === `${ESC}[5~` || pageSeq === `${ESC}[6~`) {
+          if (state.mode === 'approve' && state.diffPanel) {
+            const delta = pageSeq === `${ESC}[5~` ? -10 : 10;
+            state.diffPanel.scroll = Math.max(0, state.diffPanel.scroll + delta);
+          }
+          i += 4; render(); continue;
+        }
         if (seq === `${ESC}[A`) {
-          if (inDialog) state.pickerIdx = Math.max(0, state.pickerIdx - 1);
-          else if (state.historyNav.length) { state.histIdx = Math.max(0, (state.histIdx < 0 ? state.historyNav.length : state.histIdx) - 1); state.input = state.historyNav[state.histIdx]; state.cursor = state.input.length; }
+          if (state.mode === 'approve' && state.diffPanel) state.diffPanel.scroll = Math.max(0, state.diffPanel.scroll - 1);
+          else if (inDialog) state.pickerIdx = Math.max(0, state.pickerIdx - 1);
+          else if (state.mode === 'input' && state.historyNav.length) { state.histIdx = Math.max(0, (state.histIdx < 0 ? state.historyNav.length : state.histIdx) - 1); state.input = state.historyNav[state.histIdx]; state.cursor = state.input.length; }
           i += 3; render(); continue;
         }
         if (seq === `${ESC}[B`) {
-          if (inDialog) state.pickerIdx = Math.min(Math.max(0, filteredPicker().length - 1), state.pickerIdx + 1);
-          else if (state.histIdx >= 0) { state.histIdx++; state.input = state.historyNav[state.histIdx] ?? ''; state.cursor = state.input.length; if (state.histIdx >= state.historyNav.length) state.histIdx = -1; }
+          if (state.mode === 'approve' && state.diffPanel) state.diffPanel.scroll += 1;
+          else if (inDialog) state.pickerIdx = Math.min(Math.max(0, filteredPicker().length - 1), state.pickerIdx + 1);
+          else if (state.mode === 'input' && state.histIdx >= 0) { state.histIdx++; state.input = state.historyNav[state.histIdx] ?? ''; state.cursor = state.input.length; if (state.histIdx >= state.historyNav.length) state.histIdx = -1; }
           i += 3; render(); continue;
         }
-        if (seq === `${ESC}[C`) { state.cursor = Math.min(state.input.length, state.cursor + 1); i += 3; render(); continue; }
-        if (seq === `${ESC}[D`) { state.cursor = Math.max(0, state.cursor - 1); i += 3; render(); continue; }
-        if (seq === `${ESC}[H` || seq === `${ESC}[1`) { state.cursor = 0; i += 3; render(); continue; }
-        if (seq === `${ESC}[F` || seq === `${ESC}[4`) { state.cursor = state.input.length; i += 3; render(); continue; }
-        if (inDialog) { state.mode = 'input'; state.picker = null; state.filter = ''; state.status = 'Ready'; }
+        if (state.mode !== 'approve') {
+          if (seq === `${ESC}[C`) { state.cursor = Math.min(state.input.length, state.cursor + 1); i += 3; render(); continue; }
+          if (seq === `${ESC}[D`) { state.cursor = Math.max(0, state.cursor - 1); i += 3; render(); continue; }
+          if (seq === `${ESC}[H` || seq === `${ESC}[1`) { state.cursor = 0; i += 3; render(); continue; }
+          if (seq === `${ESC}[F` || seq === `${ESC}[4`) { state.cursor = state.input.length; i += 3; render(); continue; }
+        } else if (seq === `${ESC}[C` || seq === `${ESC}[D` || seq === `${ESC}[H` || seq === `${ESC}[F` || seq === `${ESC}[1` || seq === `${ESC}[4`) {
+          i += 3; render(); continue;
+        }
+        if (inDialog) { state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = ''; state.status = 'Ready'; }
         else if (state.mode === 'secret') { state.mode = 'input'; state.input = ''; state.cursor = 0; state.status = 'Ready'; say('system', 'Login cancelled'); }
-        else if (state.mode === 'approve' && state.pendingApprove) { const p = state.pendingApprove; state.pendingApprove = null; state.mode = 'input'; p.resolve(false); }
+        else if (state.mode === 'approve' && state.pendingApprove) settleApproval(false);
         else if (state.busy) state.active?.abort();
         i += 1; render(); continue;
       }
@@ -441,17 +593,22 @@ export async function runInterface({
         if (!state.busy && state.mode === 'input') openDialog('palette');
         i++; continue;
       }
+      if (ch === '\x02') { // Ctrl-B: toggle sidebar (never during approval/secret/dialogs)
+        if (!state.busy && state.mode === 'input' && !state.pendingApprove) { state.sidebarOpen = !state.sidebarOpen; render(); }
+        i++; continue;
+      }
       if (ch === '\x03') { // Ctrl-C
-        if (state.mode === 'approve' && state.pendingApprove) { const p = state.pendingApprove; state.pendingApprove = null; state.mode = 'input'; p.resolve(false); say('system', 'Edit refused'); }
+        if (state.mode === 'approve' && state.pendingApprove) { settleApproval(false); say('system', 'Edit refused'); }
         else if (state.busy) { state.active?.abort(); say('system', 'Cancelling…'); }
-        else if (state.mode === 'picker' || state.mode === 'palette' || state.mode === 'secret') { state.mode = 'input'; state.picker = null; state.filter = ''; state.input = ''; state.cursor = 0; }
+        else if (state.mode === 'picker' || state.mode === 'palette') { state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = ''; }
+        else if (state.mode === 'secret') { state.mode = 'input'; state.input = ''; state.cursor = 0; }
         else if (state.input) { state.input = ''; state.cursor = 0; }
         else { finish(); return; }
         i++; render(); continue;
       }
       if (state.mode === 'approve') {
-        if (ch === 'y' || ch === 'Y') { const p = state.pendingApprove; state.pendingApprove = null; state.mode = 'input'; state.status = 'Approved'; p.resolve(true); }
-        else if (ch === 'n' || ch === 'N' || ch === '\r' || ch === '\n') { const p = state.pendingApprove; state.pendingApprove = null; state.mode = 'input'; state.status = 'Refused'; p.resolve(false); }
+        if (ch === 'y' || ch === 'Y') { state.status = 'Approved'; settleApproval(true); }
+        else if (ch === 'n' || ch === 'N' || ch === '\r' || ch === '\n') { state.status = 'Refused'; settleApproval(false); }
         i++; render(); continue;
       }
       if (state.busy) { i++; continue; }
