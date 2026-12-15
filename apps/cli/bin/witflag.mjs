@@ -266,7 +266,7 @@ try {
     if(values.session){
       const {openSessions}=await import('../src/sessions.mjs');
       const store=openSessions(values['session-db']);
-      sessionArg={store,session:{load:()=>store.load(values.session,values.provider,values.model),save:h=>store.save(values.session,values.provider,values.model,h)}};
+      sessionArg={store,session:{id:values.session,list:()=>store.list(),loadById:id=>{const row=store.list().find(s=>s.id===id);if(!row)throw Error('Session not found');return store.load(row.id,row.provider,row.model);},load:()=>store.load(values.session,values.provider,values.model),save:h=>store.save(values.session,values.provider,values.model,h)}};
     }
     try{
       const isTui = positionals[0]==='tui' || !positionals.length;
