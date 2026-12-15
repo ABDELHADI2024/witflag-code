@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
-import { runInterface, wrapText } from '../src/interface.mjs';
+import { runInterface, wrapText, shortWorkspace } from '../src/interface.mjs';
 
 function fakeTTY() {
   const input = new PassThrough();
@@ -21,6 +21,31 @@ async function waitFor(fn, label) {
   }
   throw Error('timeout waiting for ' + label);
 }
+
+test('shortWorkspace keeps long paths short for the header', () => {
+  assert.equal(shortWorkspace('C:\\demo'), 'C:\\demo');
+  const s = shortWorkspace('C:\\Users\\A\\AppData\\Local\\Temp\\opencode\\recette-merge\\demo2');
+  assert.ok(s.startsWith('…/'));
+  assert.ok(s.length <= 27);
+  assert.ok(s.includes('demo2'));
+});
+
+test('home screen shows the centered wordmark before any conversation', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', workspace: 'C:\\Users\\A\\AppData\\Local\\Temp\\opencode\\recette-merge\\demo2',
+    input, output: out,
+    request: async r => { r.onText('READY'); return { inputTokens: 1, outputTokens: 1 }; },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  // home blocks are centered: logo line is indented in the captured frame
+  assert.match(text(), / {10,}.*WITFLAG/s);
+  assert.ok(!text().includes('recette-merge'), 'long workspace path must be shortened');
+  input.write('hi\r');
+  await waitFor(() => text().includes('READY'), 'answer');
+  input.write('/exit\r');
+  await run;
+});
 
 test('wrapText wraps long lines', () => {
   assert.deepEqual(wrapText('aaa bbb ccc', 7), ['aaa bbb', 'ccc']);
@@ -83,6 +108,8 @@ test('code mode shows the diff and applies only after keyboard approval', async 
     assert.match(text(), /return a \+ b/);
     input.write(key);
     await waitFor(() => text().includes(word), word);
+    if (key === 'y') { await waitFor(() => text().includes('applied after your approval'), 'applied summary'); assert.match(text(), /1 change\(s\) applied after your approval/); }
+    else { await waitFor(() => text().includes('refused — no file was modified'), 'refused summary'); assert.match(text(), /1 change\(s\) refused — no file was modified/); }
     input.write('/exit\r');
     await run;
     // fresh streams would be cleaner; reuse works because alt-screen exit is only bytes
