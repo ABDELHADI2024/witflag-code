@@ -1,7 +1,7 @@
 export type FailureKind="rate_limited"|"quota_exhausted"|"authentication"|"permission"|"unavailable"|"unknown";
 export class ProviderFailure extends Error{
- readonly kind:FailureKind; readonly retryAt:number|undefined;
- constructor(kind:FailureKind,retryAt?:number){super("Provider failure: "+kind);this.name="ProviderFailure";this.kind=kind;this.retryAt=retryAt;}
+ readonly kind:FailureKind; readonly retryAt:number|undefined; readonly status:number|undefined;
+ constructor(kind:FailureKind,retryAt?:number,status?:number){super("Provider failure: "+kind);this.name="ProviderFailure";this.kind=kind;this.retryAt=retryAt;this.status=status;}
 }
 export function retryAfter(value:string|null,now:number):number|undefined{
  if(!Number.isSafeInteger(now)||now<0)throw Error("Invalid clock");
@@ -16,7 +16,7 @@ export function classifyHttp(status:number,header:string|null,now:number,body?:s
  if(typeof body==="string"&&body.length<=8192){try{const value=JSON.parse(body);const e=value?.error??value;code=[e?.code,e?.type,e?.status,e?.message].filter(x=>typeof x==="string").join(" ").toLowerCase();}catch{}}
  const quota=status===402||/insufficient[_ -]quota|quota[_ -]exhausted|billing[_ -]hard[_ -]limit|resource[_ -]exhausted|usage[_ -]limit/.test(code);
  const kind:FailureKind=quota?"quota_exhausted":status===429?"rate_limited":status===401?"authentication":status===403?"permission":status>=500&&status<=599?"unavailable":"unknown";
- return new ProviderFailure(kind,kind==="rate_limited"||kind==="unavailable"?retryAfter(header,now):undefined);
+ return new ProviderFailure(kind,kind==="rate_limited"||kind==="unavailable"?retryAfter(header,now):undefined,status);
 }
 export async function classifyResponse(response:Pick<Response,"status"|"headers"|"body">,now=Date.now()):Promise<ProviderFailure>{
  let body="";

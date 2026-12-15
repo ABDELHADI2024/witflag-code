@@ -17,6 +17,7 @@
 // masked and never rendered or logged, and provider failures leave history
 // unchanged. Command parsing is by first token, so `/models anything`
 // still opens the model dialog.
+import { ProviderFailure } from '../../../packages/providers/src/availability.ts';
 import { ask } from './ask.mjs';
 import { inspectAgent } from './agent.mjs';
 import { fitContext } from './context-budget.mjs';
@@ -26,6 +27,24 @@ import { renderDiff } from './diff.mjs';
 import { validCredential, resolveCredential } from './credentials.mjs';
 import { lazyVault } from './vault.mjs';
 import { terminalText } from './tui-status.mjs';
+
+const failureReasons = {
+  authentication: 'Authentication failed',
+  permission: 'Access denied',
+  quota_exhausted: 'Quota exhausted',
+  rate_limited: 'Rate limited',
+  unavailable: 'Service unavailable',
+  unknown: 'Provider rejected the request',
+};
+
+function requestFailure(error, signal) {
+  if (signal.aborted) return 'Request cancelled';
+  if (error instanceof ProviderFailure && Number.isInteger(error.status) &&
+      error.status >= 400 && error.status <= 599) {
+    return `Provider request failed (HTTP ${error.status}): ${failureReasons[error.kind]}`;
+  }
+  return 'Request failed';
+}
 
 const ESC = '\x1b';
 const clear = s => String(s).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '');
@@ -110,7 +129,8 @@ export async function runInterface({
 } = {}) {
   const listSessions = listSessionsHook ?? (typeof session?.list === 'function' ? () => session.list() : null);
   const loadSession = loadSessionHook ?? (typeof session?.loadById === 'function' ? id => session.loadById(id) : null);
-  if (!Object.hasOwn(providerCatalog, provider) || !/^[A-Za-z0-9._:/-]{1,256}$/.test(model ?? ''))
+  if (!Object.hasOwn(providerCatalog, provider) ||
+      ((model != null || session) && !/^[A-Za-z0-9._:/-]{1,256}$/.test(model ?? '')))
     throw Error('Valid --provider and --model required');
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
 
@@ -265,7 +285,7 @@ export async function runInterface({
     // OpenCode-style home: centered two-tone wordmark, then context and hints.
     const logoVisible = '█ WITFLAG CODE'.length;
     const logo = paintHex('█', THEME.primary) + ' ' + paintHex('WITFLAG', THEME.primary) + paintHex(' CODE', THEME.muted);
-    const ctx = `${state.provider}/${state.model}` + (state.workspace ? ` · ${shortWorkspace(state.workspace)}` : '');
+    const ctx = `${state.provider}/${state.model ?? 'select a model'}` + (state.workspace ? ` · ${shortWorkspace(state.workspace)}` : '');
     const hints = 'ctrl+p commands · /models model · /code task';
     return [
       centerLine(logoVisible, logo),
@@ -279,7 +299,7 @@ export async function runInterface({
     const { rows, cols } = size();
     const bodyRows = Math.max(1, rows - 6);
     const logo = paintHex('WITFLAG', THEME.primary) + paintHex(' CODE', THEME.muted);
-    const header = `${paintHex('█', THEME.primary)} ${logo}  ${paintHex(`${state.provider}/${state.model}`, THEME.secondary)}`
+    const header = `${paintHex('█', THEME.primary)} ${logo}  ${paintHex(`${state.provider}/${state.model ?? 'select a model'}`, THEME.secondary)}`
       + (state.workspace ? paint(` · ${terminalText(shortWorkspace(state.workspace))}`, DIM) : '')
       + paint(` · ${sessionFixed ? `session ${terminalText(String(sessionLabel))}` : 'temporary'} · turns ${state.turns}`, DIM);
     const status = paintHex(state.busy ? '◌ ' : '●', state.busy ? THEME.warning : THEME.success) + ' ' + terminalText(state.status);
@@ -331,7 +351,7 @@ export async function runInterface({
       : state.busy
         ? ['esc interrupt']
         : ['ctrl+p commands', 'ctrl+b sidebar', '/models model', '/code task', 'esc cancel'];
-    const footerRightFull = `${state.provider}/${state.model}`;
+    const footerRightFull = `${state.provider}/${state.model ?? 'select a model'}`;
     const rightMax = Math.max(10, Math.min(footerRightFull.length, Math.floor(cols / 2)));
     const footerRightText = footerRightFull.length > rightMax
       ? '…' + footerRightFull.slice(-(rightMax - 1)) : footerRightFull;
@@ -414,9 +434,9 @@ export async function runInterface({
       refreshSavedSessions();
       history = next; state.turns = Math.floor(history.length / 2);
       if (usage) say('system', `Tokens: ${usage.inputTokens} in / ${usage.outputTokens} out`);
-    } catch {
+    } catch (error) {
       state.messages = state.messages.filter(m => m !== msg);
-      say('error', 'Request failed or cancelled; history unchanged');
+      say('error', `${requestFailure(error, controller.signal)}; history unchanged`);
     } finally {
       state.active = null; state.busy = false; state.status = 'Ready'; render();
     }
@@ -455,8 +475,8 @@ export async function runInterface({
       if (applied > 0) say('system', `Agent finished: ${applied} change(s) applied after your approval. (status "draft" only means the agent ended with a text reply — check the file diff to confirm.)`);
       else if (refused > 0) say('system', `Agent finished: ${refused} change(s) refused — no file was modified by this run.`);
       else say('system', 'Agent finished: no edit was applied in this run.');
-    } catch {
-      say('error', 'Agent failed or cancelled; no unapproved change was applied');
+    } catch (error) {
+      say('error', `${requestFailure(error, controller.signal)}; no unapproved change was applied`);
     } finally {
       if (state.pendingApprove) settleApproval(false);
       state.active = null; state.busy = false; state.status = 'Ready';
@@ -555,10 +575,12 @@ export async function runInterface({
       return;
     }
     if (cmd === '/code') {
+      if (!state.model) { say('system', 'Choose a model with /models first'); return; }
       if (!rest) { say('error', 'Usage: /code <task>'); return; }
       void runCode(rest); return;
     }
     if (text.startsWith('/')) { say('error', 'Unknown command — try /help'); return; }
+    if (!state.model) { say('system', 'Choose a model with /models first'); return; }
     say('user', text);
     void runChat(text);
   }
@@ -732,6 +754,7 @@ export async function runInterface({
   process.once('SIGINT', onSigint);
   output.write(ESC + '[?1049h' + ESC + '[?25h');
   render();
+  if (!state.model) void submit('/models');
   await done;
   process.removeListener('SIGINT', onSigint);
 }

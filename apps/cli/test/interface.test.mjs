@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough, Writable } from 'node:stream';
+import { classifyHttp } from '../../../packages/providers/src/availability.ts';
 import { runInterface, wrapText, shortWorkspace } from '../src/interface.mjs';
 
 function fakeTTY() {
@@ -248,4 +249,83 @@ test('refuses a non-TTY terminal', async () => {
   const { input, out } = fakeTTY();
   input.isTTY = false;
   await assert.rejects(runInterface({ provider: 'nvidia', model: 'm', input, output: out }), /Interactive terminal/);
+});
+
+test('first launch offers model selection and waits for a choice before sending', async () => {
+  const { input, out, text } = fakeTTY();
+  const requests = [];
+  const selections = [];
+  const run = runInterface({
+    provider: 'nvidia', input, output: out,
+    discover: async () => ({ models: ['nvidia/example'] }),
+    hasCredential: async () => true,
+    onModelSelected: async (...choice) => { selections.push(choice); },
+    request: async ({ model, onText }) => { requests.push(model); onText('READY'); },
+  });
+  try {
+    await waitFor(() => text().includes('nvidia/example'), 'initial picker');
+    input.write('\x1b');
+    input.write('hello\r');
+    await waitFor(() => text().includes('Choose a model with /models first'), 'selection required');
+    assert.deepEqual(requests, []);
+    input.write('/models\r');
+    await waitFor(() => text().slice(text().lastIndexOf('Discovering models')).includes('nvidia/example'), 'reopened picker');
+    input.write('\r');
+    await waitFor(() => selections.length === 1, 'saved selection');
+    input.write('hello\r');
+    await waitFor(() => text().includes('READY'), 'answer');
+    assert.deepEqual(requests, ['nvidia/example']);
+    assert.deepEqual(selections, [['nvidia', 'nvidia/example']]);
+  } finally {
+    input.end();
+    await run;
+  }
+});
+
+test('provider failures show safe HTTP details and do not save a failed turn', async () => {
+  const { input, out, text } = fakeTTY();
+  const saves = [];
+  const run = runInterface({
+    provider: 'nvidia', model: 'existing', input, output: out,
+    session: { load: () => [], save: value => saves.push(value) },
+    discover: async () => assert.fail('configured model must bypass discovery'),
+    request: async ({ model }) => {
+      assert.equal(model, 'existing');
+      throw classifyHttp(503, null, 0, '{"detail":"private-example"}');
+    },
+  });
+  try {
+    input.write('hello\r');
+    await waitFor(() => text().includes('HTTP 503'), 'provider status');
+    assert.match(text(), /Service unavailable; history unchanged/);
+    assert.doesNotMatch(text(), /private-example/);
+    assert.deepEqual(saves, []);
+  } finally {
+    input.end();
+    await run;
+  }
+});
+
+test('cancelling a pending request leaves session history unchanged', async () => {
+  const { input, out, text } = fakeTTY();
+  const saves = [];
+  let started = false;
+  const run = runInterface({
+    provider: 'nvidia', model: 'existing', input, output: out,
+    session: { load: () => [], save: value => saves.push(value) },
+    request: ({ signal }) => new Promise((resolve, reject) => {
+      started = true;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  });
+  try {
+    input.write('hello\r');
+    await waitFor(() => started, 'pending request');
+    input.write('\x1b');
+    await waitFor(() => text().includes('Request cancelled; history unchanged'), 'cancellation');
+    assert.deepEqual(saves, []);
+  } finally {
+    input.end();
+    await run;
+  }
 });
