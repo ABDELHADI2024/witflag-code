@@ -384,6 +384,7 @@ export async function runInterface({
     state.quit = true;
     input.removeListener('data', onData);
     input.removeListener('end', finish);
+    if (input === process.stdin) input.pause();
     output.removeListener?.('resize', render);
     try { input.setRawMode?.(false); } catch {}
     output.write(ESC + '[?25h' + ESC + '[?1049l');
