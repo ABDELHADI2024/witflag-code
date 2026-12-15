@@ -39,6 +39,18 @@ jobs:
       - run: witflag files list --workspace apps/cli
       - run: witflag doctor
       - run: witflag terminal doctor
+      - name: Verify Windows npm shims from an isolated install
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          set "WITFLAG_SMOKE_PREFIX=%RUNNER_TEMP%\witflag-smoke-prefix"
+          for %%F in ("%GITHUB_WORKSPACE%\dist\witflag-cli\*.tgz") do set "WITFLAG_SMOKE_TARBALL=%%~fF"
+          call npm.cmd install -g --prefix "%WITFLAG_SMOKE_PREFIX%" --ignore-scripts --no-audit --no-fund "%WITFLAG_SMOKE_TARBALL%" || exit /b 1
+          cd /d "%RUNNER_TEMP%" || exit /b 1
+          set "PATH=%WITFLAG_SMOKE_PREFIX%;%PATH%"
+          if not exist "%WITFLAG_SMOKE_PREFIX%\witflag.cmd" exit /b 1
+          call witflag.cmd --version || exit /b 1
+          call witflag.cmd doctor || exit /b 1
       - name: Record archive checksum and contents
         shell: bash
         run: |
