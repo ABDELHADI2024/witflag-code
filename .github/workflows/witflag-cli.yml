@@ -5,7 +5,7 @@ on:
     paths: ['apps/cli/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-cli.yml']
   workflow_dispatch:
   pull_request:
-    paths: ['apps/cli/**', 'packages/**', 'package.json', 'package-lock.json', '.github/workflows/witflag-cli.yml']
+    paths: ['apps/cli/**', 'packages/**', 'scripts/**', 'package.json', 'package-lock.json', '.github/workflows/witflag-cli.yml']
 concurrency:
   group: witflag-cli-${{ github.ref }}
   cancel-in-progress: true
@@ -32,7 +32,8 @@ jobs:
       - run: node scripts/package-cli.mjs
       - run: npm pack
         working-directory: dist/witflag-cli
-      - run: npm install --global ./dist/witflag-cli/witflag-cli-preview-0.1.0.tgz --ignore-scripts --no-audit --no-fund
+      - shell: bash
+        run: npm install --global ./dist/witflag-cli/*.tgz --ignore-scripts --no-audit --no-fund
       - run: witflag --version
       - run: witflag --help
       - run: witflag files list --workspace apps/cli
@@ -42,12 +43,14 @@ jobs:
         shell: bash
         run: |
           cd dist/witflag-cli
-          node -e "const fs=require('node:fs'),c=require('node:crypto');const p='witflag-cli-preview-0.1.0.tgz';fs.writeFileSync(p+'.sha256',c.createHash('sha256').update(fs.readFileSync(p)).digest('hex')+'  '+p+String.fromCharCode(10))"
-          tar -tzf witflag-cli-preview-0.1.0.tgz > archive-contents.txt
+          TGZ=$(ls *.tgz | head -n 1)
+          test -n "$TGZ"
+          TGZ="$TGZ" node -e "const fs=require('node:fs'),c=require('node:crypto');const p=process.env.TGZ;fs.writeFileSync(p+'.sha256',c.createHash('sha256').update(fs.readFileSync(p)).digest('hex')+'  '+p+String.fromCharCode(10))"
+          tar -tzf "$TGZ" > archive-contents.txt
           if grep -Ei '(^|/)([.]env[^/]*|[^/]+[.](pem|key|db|sqlite))$' archive-contents.txt; then exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: witflag-cli-preview-${{ matrix.os }}
+          name: witflag-cli-${{ matrix.os }}
           path: |
             dist/witflag-cli/*.tgz
             dist/witflag-cli/*.sha256
