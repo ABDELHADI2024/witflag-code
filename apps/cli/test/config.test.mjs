@@ -14,6 +14,11 @@ test('configuration precedence and missing files',async()=>{
  await writeFile(join(workspace,'.witflag.json'),JSON.stringify({model:'local'}));
  assert.deepEqual(await loadConfig({home,workspace}),{provider:'openai',model:'local'});
  assert.deepEqual(await loadConfig({home,workspace,overrides:{provider:'gemini',model:'explicit'}}),{provider:'gemini',model:'explicit'});
+ assert.deepEqual(await loadConfig({home,workspace,overrides:{provider:'openai'}}),{provider:'openai',model:'local'});
+ assert.deepEqual(await loadConfig({home,workspace,overrides:{provider:'gemini'}}),{provider:'gemini'});
+ await writeFile(join(workspace,'.witflag.json'),JSON.stringify({provider:'anthropic'}));
+ assert.deepEqual(await loadConfig({home,workspace}),{provider:'anthropic'});
+ assert.deepEqual(await loadConfig({home,workspace,overrides:{provider:'openai'}}),{provider:'openai'});
  await writeFile(join(workspace,'.witflag.json'),JSON.stringify({apiKey:'secret'}));
  await assert.rejects(loadConfig({home,workspace}),/Unsupported/);
  }finally{await rm(root,{recursive:true,force:true});}

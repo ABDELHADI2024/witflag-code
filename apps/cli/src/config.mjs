@@ -30,7 +30,14 @@ async function readConfig(path){
 export async function loadConfig({home=homedir(),workspace,overrides={}}={}){
  const global=await readConfig(join(home,'.witflag','config.json'));
  const local=workspace?await readConfig(join(workspace,'.witflag.json')):{};
- return {...global,...local,...validateConfig(overrides)};
+ const config = {};
+ for (const layer of [global, local, validateConfig(overrides)]) {
+   if (layer.provider && config.provider && layer.provider !== config.provider) {
+     delete config.model;
+   }
+   Object.assign(config, layer);
+ }
+ return config;
 }
 
 export async function saveModel(provider,model,{home=homedir()}={}){
