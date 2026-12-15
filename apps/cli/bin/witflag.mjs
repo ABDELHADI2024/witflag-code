@@ -14,7 +14,10 @@ try {
   if(wantsInterface||(!values.help&&!values.version&&['ask','chat','code','inspect','team','config'].includes(positionals[0]))){
     const {loadConfig}=await import('../src/config.mjs');
     const overrides=Object.fromEntries(['provider','model'].filter(k=>values[k]!==undefined).map(k=>[k,values[k]]));
-    const config=await loadConfig({workspace:values.workspace,overrides});
+    const interactiveWorkspace = wantsInterface && process.stdin.isTTY && process.stdout.isTTY
+      ? process.cwd()
+      : undefined;
+    const config=await loadConfig({workspace:values.workspace ?? interactiveWorkspace,overrides});
     Object.assign(values,config);
     if (wantsInterface) {
       values.provider ??= 'nvidia';
