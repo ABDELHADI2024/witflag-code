@@ -329,3 +329,33 @@ test('cancelling a pending request leaves session history unchanged', async () =
     await run;
   }
 });
+
+test('a delayed credential check leaves the active provider and draft alone', async () => {
+  const { input, out, text } = fakeTTY();
+  const credential = Promise.withResolvers();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: () => credential.promise,
+    discover: async () => ({ models: ['m2'] }),
+    request: async r => {
+      r.onText(`Received ${r.prompt} on ${r.provider}`);
+      return { inputTokens: 1, outputTokens: 1 };
+    },
+  });
+  try {
+    input.write('/models\r');
+    await waitFor(() => text().includes('Select model'), 'picker');
+    input.write('\r');
+    await waitFor(() => text().includes('Model: m2'), 'selection');
+    input.write('/provider ollama local-model\rMy draft');
+    await waitFor(() => text().includes('My draft'), 'draft');
+    credential.resolve(false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.doesNotMatch(text(), /No API key stored for ollama/);
+    input.write('\r');
+    await waitFor(() => text().includes('Received My draft on ollama'), 'draft preserved');
+  } finally {
+    input.end();
+    await run;
+  }
+});

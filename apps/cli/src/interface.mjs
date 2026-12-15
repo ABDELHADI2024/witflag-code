@@ -622,21 +622,22 @@ export async function runInterface({
       } else if (item?.run.startsWith('submit:')) void submit(item.run.slice(7));
       render(); return;
     }
+    const selectedProvider = state.provider;
     state.model = chosen;
-    void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {});
+    void Promise.resolve().then(() => onModelSelected(selectedProvider, chosen)).catch(() => {});
     say('system', `Model: ${chosen}`);
-    // Like OpenCode's connect flow: picking a model while this profile has
-    // no credential for its provider immediately asks for the key (masked)
-    // instead of failing on the next message.
-    if (providerCatalog[state.provider].credential) {
+    // Offer masked login only while the selected model is still active and
+    // the prompt is idle. Vault reads can finish after the user starts typing.
+    if (providerCatalog[selectedProvider].credential) {
       void (async () => {
-        let ok = false;
-        try { ok = await hasCredential(state.provider); } catch { ok = false; }
-        if (!ok && !state.quit && state.mode === 'input') {
-          state.mode = 'secret'; state.secretProvider = state.provider; state.input = ''; state.cursor = 0;
-          state.status = `Enter API key for ${state.provider} (masked)`;
-          say('system', `No API key stored for ${state.provider} yet — enter it now (masked, Enter stores it, Esc cancels):`);
-        }
+        let hasKey = false;
+        try { hasKey = await hasCredential(selectedProvider); } catch { hasKey = false; }
+        if (hasKey || state.quit || state.busy || state.mode !== 'input' || state.input ||
+            state.provider !== selectedProvider || state.model !== chosen) return;
+        state.mode = 'secret';
+        state.secretProvider = selectedProvider;
+        state.status = `Enter API key for ${selectedProvider} (masked)`;
+        say('system', `No API key stored for ${selectedProvider} yet — enter it now (masked, Enter stores it, Esc cancels):`);
       })();
     }
   }
