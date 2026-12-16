@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ask } from '../src/ask.mjs';
 const fixtures = {
+ nvidia: ['NVIDIA_API_KEY','integrate.api.nvidia.com',[{choices:[{delta:{content:'hello'}}]},{usage:{prompt_tokens:2,completion_tokens:3}},'[DONE]']],
  openai: ['OPENAI_API_KEY','api.openai.com',[{choices:[{delta:{content:'hello'}}]},{usage:{prompt_tokens:2,completion_tokens:3}},'[DONE]']],
  anthropic: ['ANTHROPIC_API_KEY','api.anthropic.com',[{type:'message_start',message:{usage:{input_tokens:2}}},{type:'content_block_delta',delta:{type:'text_delta',text:'hello'}},{type:'message_delta',usage:{output_tokens:3}},{type:'message_stop'}]],
  gemini: ['GEMINI_API_KEY','generativelanguage.googleapis.com',[{candidates:[{content:{parts:[{text:'hello'}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:2,candidatesTokenCount:3}}]],
@@ -9,6 +10,10 @@ const fixtures = {
 for (const [provider,[key,host,events]] of Object.entries(fixtures)) test(provider+' streams text and usage', async () => {
  let output = '', calls = 0;
  const usage = await ask({provider,model:'test-model',prompt:'hi',signal:new AbortController().signal,env:{[key]:'test-key'},onText:t=>output+=t,transport:async (url,init)=>{
+  if (provider === 'nvidia') {
+    assert.equal(new Headers(init.headers).get('accept'), 'text/event-stream');
+    assert.equal(JSON.parse(init.body).stream, true);
+  }
   calls++; assert.equal(new URL(url).hostname,host); assert.equal(init.redirect,'error'); assert.equal(init.method,'POST');
   return new Response(events.map(e=>'data: '+(typeof e==='string'?e:JSON.stringify(e))+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}});
  }});
