@@ -1,8 +1,7 @@
 # Première version testable — guide de démarrage (Windows)
 
-Version : paquet `witflag-cli-preview-0.1.0.tgz` du commit `fdee649`
-sur `main`. Parcours vérifié de bout en bout le 2026-12-12 depuis ce
-paquet précis (artefact CI, préfixe propre, hors clone du dépôt).
+Candidat approuvé `@witflag/cli@0.1.0`, issu de `main` au commit
+`39835ebc23759bea9e522b2a6bf52d1e8344a91d`.
 
 ## 0. Prérequis
 
@@ -13,24 +12,33 @@ paquet précis (artefact CI, préfixe propre, hors clone du dépôt).
 
 ## 1. Récupérer le paquet
 
-Artefact de revue hébergé sur le workflow CI du commit `fdee649` :
+Téléchargez et extrayez [l’artefact Windows de la CI](https://github.com/ABDELHADI2024/witflag-code/actions/runs/49647889371/artifacts/16931076851).
+Il contient `witflag-cli-0.1.0.tgz`, son fichier `.sha256` et `archive-contents.txt`.
 
-- Run : https://github.com/ABDELHADI2024/witflag-code/actions/runs/49008262893
-- Artefact Windows : `witflag-cli-preview-windows-latest`
-  (contient `witflag-cli-preview-0.1.0.tgz` + `.sha256` + `archive-contents.txt`)
-- SHA-256 attendu du `.tgz` :
-  `d7aa74d005611772acbf74206f9080c28fe5de798a11baf24514fdcbeba6337a`
-  (vérifier avec `Get-FileHash` après extraction de l'artefact).
+Dans PowerShell, depuis le dossier extrait, vérifiez le SHA-256 du paquet avant de l’installer.
 
-> Alternative depuis les sources : `node scripts/package-cli.mjs`,
-> puis dans `dist/witflag-cli/` : `npm pack`, puis installer le `.tgz`
-> produit (mêmes commandes d'installation qu'au §2).
+```powershell
+$expected = '7621693decb2f7c060f424755ec796565909fff01510b58a24b383452eea3a18'
+$actual = (Get-FileHash .\witflag-cli-0.1.0.tgz -Algorithm SHA256).Hash
+if ($actual -ne $expected) { throw 'Le SHA-256 du paquet ne correspond pas au candidat approuvé.' }
+```
 
-## 2. Installer (préfixe propre, hors clone)
+## 2. Installer
+
+Dès que la version est disponible sur le registre npm public, installez-la et lancez l’interface depuis un terminal Windows interactif.
+
+```powershell
+npm.cmd install -g @witflag/cli
+witflag.cmd --version
+witflag.cmd doctor
+witflag.cmd
+```
+
+Pour tester l’artefact CI dans un préfixe isolé, depuis le dossier extrait et hors du clone du dépôt, utilisez les commandes ci-dessous.
 
 ```powershell
 $prefix = "$env:LOCALAPPDATA\witflag-cli"
-npm install --global --prefix $prefix --ignore-scripts --no-audit --no-fund .\witflag-cli-preview-0.1.0.tgz
+npm.cmd install --global --prefix $prefix --ignore-scripts --no-audit --no-fund .\witflag-cli-0.1.0.tgz
 & "$prefix\witflag.cmd" --version    # → 0.1.0
 & "$prefix\witflag.cmd" doctor       # → Node.js …: PASS
 ```
@@ -89,10 +97,11 @@ les messages avec réponses en streaming, et la ligne de saisie en bas.
 | `Ctrl-C` | annuler la requête en cours ; sur invite vide : quitter |
 | `Échap` | annuler sélecteur/saisie/approbation en cours |
 
-Note d'amorçage : la TUI exige un `--model` au lancement. Sur une
-machine sans clé, lancez avec l'ID d'exemple du §4, faites
-`/login nvidia` dans l'interface, puis `/models` pour choisir un ID
-découvert sur votre compte.
+Sur un profil sans modèle enregistré, lancez simplement `witflag.cmd`
+dans un terminal interactif. Le sélecteur s’ouvre au démarrage.
+Choisissez un modèle, puis saisissez votre clé dans l’invite masquée
+si elle apparaît. Utilisez `/models` pour découvrir les modèles de
+votre compte après la connexion et `/exit` pour revenir au terminal.
 
 ## 6. Première tâche de code (dans l'interface, ou en ligne de commande)
 
@@ -147,5 +156,4 @@ Set-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\E
 | `Set NVIDIA_API_KEY…` | Aucune clé (ni env, ni coffre) | §3 (env ou `auth login nvidia`) |
 | `GitHub …` / quota | Hors périmètre NVIDIA | Voir `witflag --help` (`quota`, `github`, `mission`) |
 | `code` / `tui` refuse de démarrer | Terminal non interactif (pipe) | Ouvrir un vrai terminal Windows |
-| `tui` exige `--model` au lancement | Aucun modèle courant avant découverte (qui exige une clé) | Lancer avec l'ID d'exemple du §4, puis `/login nvidia` + `/models` dans l'interface |
 | Clé du compte habituel détectée en test | Profil non isolé (coffre lu dans `%LocalAppData%\WitflagCLI`) | §7 : profil Windows séparé ou redirection temporaire restaurée |

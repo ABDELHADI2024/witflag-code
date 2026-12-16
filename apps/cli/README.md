@@ -26,12 +26,12 @@ Set OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY in your environment befo
 Download the Windows or Linux artifact from a successful WITFLAG CLI workflow on the desired commit. Extract the artifact ZIP, then run:
 
 ```sh
-npm install --global ./witflag-cli-preview-0.1.0.tgz --ignore-scripts
+npm install --global ./witflag-cli-0.1.0.tgz --ignore-scripts
 witflag --version
 witflag doctor
 ```
 
-The archive is bundled with esbuild. Chromium requires a separate Playwright browser installation. The package is not published to npm.
+The archive is bundled with esbuild. Chromium requires a separate Playwright browser installation. See the [Windows quickstart](../../docs/cli/PREMIERE-VERSION.md) for the approved release candidate, its checksum, and installation from npm when available.
 
 Example commands:
 

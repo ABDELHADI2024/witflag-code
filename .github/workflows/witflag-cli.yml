@@ -39,6 +39,49 @@ jobs:
       - run: witflag files list --workspace apps/cli
       - run: witflag doctor
       - run: witflag terminal doctor
+      - name: Verify Windows npm shims from an isolated install
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          set "WITFLAG_SMOKE_PREFIX=%RUNNER_TEMP%\witflag-smoke-prefix"
+          for %%F in ("%GITHUB_WORKSPACE%\dist\witflag-cli\*.tgz") do set "WITFLAG_SMOKE_TARBALL=%%~fF"
+          call npm.cmd install -g --prefix "%WITFLAG_SMOKE_PREFIX%" --ignore-scripts --no-audit --no-fund "%WITFLAG_SMOKE_TARBALL%" || exit /b 1
+          cd /d "%RUNNER_TEMP%" || exit /b 1
+          set "PATH=%WITFLAG_SMOKE_PREFIX%;%PATH%"
+          if not exist "%WITFLAG_SMOKE_PREFIX%\witflag.cmd" exit /b 1
+          call witflag.cmd --version || exit /b 1
+          call witflag.cmd doctor || exit /b 1
+      - name: Verify first launch in a Windows pseudoconsole
+        timeout-minutes: 3
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'witflag-smoke-prefix'
+          $harness = Join-Path $env:RUNNER_TEMP 'witflag-conpty-harness'
+          npm.cmd install --prefix $harness --no-save --ignore-scripts --no-audit --no-fund node-pty@1.1.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vault = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WitflagCLI'
+          $keyFile = Join-Path $vault 'nvidia.dpapi'
+          $configFile = Join-Path $env:USERPROFILE '.witflag/config.json'
+          if ((Test-Path -LiteralPath $keyFile) -or (Test-Path -LiteralPath $configFile)) { throw 'Expected a fresh Windows runner profile.' }
+          try {
+            node scripts/smoke-cli-windows.mjs $prefix $harness
+            if ($LASTEXITCODE -ne 0) { throw 'Windows first-launch test failed.' }
+            if (!(Test-Path -LiteralPath $keyFile)) { throw 'The installed TUI did not create a DPAPI credential file.' }
+          } finally {
+            if (Test-Path -LiteralPath $keyFile) { Remove-Item -LiteralPath $keyFile }
+            if (Test-Path -LiteralPath $configFile) { Remove-Item -LiteralPath $configFile }
+          }
+      - name: Verify Windows DPAPI on the disposable runner
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        env:
+          WITFLAG_VAULT_TEST: '1'
+          WITFLAG_DISPOSABLE_VAULT: '1'
+        run: |
+          $vault = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WitflagCLI'
+          if (Test-Path -LiteralPath (Join-Path $vault 'gemini.dpapi')) { throw 'Expected an empty test vault.' }
+          node --test apps/cli/test/vault-live.test.mjs
       - name: Record archive checksum and contents
         shell: bash
         run: |
