@@ -617,7 +617,7 @@ export async function runInterface({
         // Live-discovery IDs are prefixed (nvidia/…, moonshotai/…); the bare
         // candidate names from packages/nvidia do NOT work against the API.
         const FALLBACK = {
-          nvidia: ['nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'moonshotai/kimi-k3.1-pro', 'minimaxai/minimax-m3.1-flash', 'poolside/laguna-xs-2.1'],
+          nvidia: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'moonshotai/kimi-k3.1-pro', 'minimaxai/minimax-m3.1-flash', 'poolside/laguna-xs-2.1'],
         };
         if (FALLBACK[state.provider] && /credential|API_KEY|vault/i.test(why)) {
           say('system', `Live discovery unavailable (${why}). Showing verified ${state.provider} candidates — run /login ${state.provider} for the full live list.`);

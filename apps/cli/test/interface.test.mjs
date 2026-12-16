@@ -162,10 +162,10 @@ test('without a key, /models shows verified nvidia candidates instead of failing
   await waitFor(() => text().includes('WITFLAG'), 'header');
   input.write('/models\r');
   await waitFor(() => text().includes('Select model'), 'fallback picker');
-  assert.match(text(), /nemotron-3\.5-bolt-e4b/);
+  assert.match(text(), /nemotron-3-ultra-550b-a55b/);
   assert.match(text(), /Showing verified nvidia candidates/);
-  input.write('\r'); // select highlighted (bolt is first; none matches m1 so idx 0)
-  await waitFor(() => text().includes('Model: nvidia/nemotron-3.5-bolt-e4b'), 'fallback selection');
+  input.write('\r'); // select highlighted (ultra is first; none matches m1 so idx 0)
+  await waitFor(() => text().includes('Model: nvidia/nemotron-3-ultra-550b-a55b'), 'fallback selection');
   input.write('/exit\r');
   await run;
 });
