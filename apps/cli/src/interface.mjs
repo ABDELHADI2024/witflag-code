@@ -85,7 +85,18 @@ export function wrapText(text, width) {
   return lines;
 }
 
+const WORK_MODES = {
+  '/chat': { label: 'Chat', hint: 'conversation without workspace tools' },
+  '/plan': { label: 'Plan', hint: 'inspect and plan (read only)',
+    instruction: 'Inspect the workspace and propose ordered steps and tests. Do not edit files.' },
+  '/review': { label: 'Review', hint: 'inspect for defects (read only)',
+    instruction: 'Review the requested code. Report defects with file references, impact and regression tests. Do not edit files.' },
+  '/build': { label: 'Build', hint: 'edit with approval', write: true }
+};
+
 const HELP = [
+  ...Object.entries(WORK_MODES).map(([command, mode]) => command + ' [task] — ' + mode.hint),
+  '/build --plan    use the last plan, with fresh approvals',
   'ctrl+p           command palette (arrows + Enter, Esc closes)',
   'ctrl+b           toggle session sidebar',
   '/help            show this help',
@@ -109,6 +120,7 @@ const PALETTE = [
   { label: '/models', hint: 'select model', run: 'submit:/models' },
   { label: '/model …', hint: 'switch model by id', run: 'prefill:/model ' },
   { label: '/connect', hint: 'connect provider + API key', run: 'submit:/connect' },
+  ...Object.entries(WORK_MODES).map(([label, mode]) => ({ label, hint: mode.hint, run: 'submit:' + label })),
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
@@ -136,6 +148,8 @@ export async function runInterface({
     throw Error('Valid --provider and --model required');
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
 
+  let workMode = '/chat';
+  let savedPlan = null;
   const state = {
     provider, model, workspace: workspace || null,
     messages: [], input: '', cursor: 0, historyNav: [], histIdx: -1,
@@ -152,6 +166,7 @@ export async function runInterface({
   const sessionFixed = Boolean(session);
   const sessionLabel = sessionFixed ? (session.id ?? 'persistent') : null;
   const loadHistoryInto = h => {
+    savedPlan = null;
     history = Array.isArray(h) ? h : [];
     state.turns = Math.floor(history.length / 2);
     state.messages = [];
@@ -303,7 +318,7 @@ export async function runInterface({
     const { rows, cols } = size();
     const bodyRows = Math.max(1, rows - 6);
     const logo = paintHex('WITFLAG', THEME.primary) + paintHex(' CODE', THEME.muted);
-    const header = `${paintHex('█', THEME.primary)} ${logo}  ${paintHex(`${providerLabel()}/${state.model ?? 'select a model'}`, THEME.secondary)}`
+    const header = `${paintHex('█', THEME.primary)} ${logo} ${WORK_MODES[workMode].label}  ${paintHex(`${providerLabel()}/${state.model ?? 'select a model'}`, THEME.secondary)}`
       + (state.workspace ? paint(` · ${terminalText(shortWorkspace(state.workspace))}`, DIM) : '')
       + paint(` · ${sessionFixed ? `session ${terminalText(String(sessionLabel))}` : 'temporary'} · turns ${state.turns}`, DIM);
     const status = paintHex(state.busy ? '◌ ' : '●', state.busy ? THEME.warning : THEME.success) + ' ' + terminalText(state.status);
@@ -459,12 +474,20 @@ export async function runInterface({
     }
   }
 
-  async function runCode(goal) {
-    if (!state.workspace || !allowRead || !allowWrite) {
-      say('error', 'Code mode requires --workspace PATH --allow-read --allow-write on the tui command');
-      return;
-    }
-    state.busy = true; state.status = 'Agent working…';
+  function canUseMode(mode) {
+    if (mode === '/chat') return true;
+    const spec = WORK_MODES[mode];
+    if (state.workspace && allowRead && (!spec.write || allowWrite)) return true;
+    say('error', spec.label + ' requires --workspace PATH --allow-read' + (spec.write ? ' --allow-write' : ''));
+    return false;
+  }
+
+  async function runCode(goal, mode = '/build') {
+    const spec = WORK_MODES[mode];
+    if (!canUseMode(mode)) return;
+    if (mode === '/plan') savedPlan = null;
+    let planText = '';
+    state.busy = true; state.status = spec.label + ' working…';
     const controller = new AbortController();
     state.active = controller;
     // Approval grants permission. Only the executor can confirm a write.
@@ -475,8 +498,9 @@ export async function runInterface({
       return ok;
     };
     try {
-      const result = await agent({
-        workspace: state.workspace, provider: state.provider, model: state.model, goal,
+      await agent({
+        workspace: state.workspace, provider: state.provider, model: state.model,
+        goal: spec.instruction ? spec.instruction + '\n' + goal : goal,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
         request,
         onActivity: e => {
@@ -488,11 +512,20 @@ export async function runInterface({
           state.status = `Agent · ${e?.phase ?? ''}`;
           render();
         },
-        onText: t => say('assistant', t),
-        approveEdit: p => decide('edit', renderDiff(p), p.path),
-        approveCreate: p => decide('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`, p.path ?? p.name),
+        onText: t => {
+          if (mode === '/plan') planText += t;
+          say('assistant', t);
+        },
+        ...(spec.write ? {
+          approveEdit: p => decide('edit', renderDiff(p), p.path),
+          approveCreate: p => decide('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`, p.path ?? p.name),
+        } : {}),
       });
-      void result;
+      if (mode === '/plan' && planText.trim() && !controller.signal.aborted) {
+        savedPlan = { goal, text: planText, provider: state.provider, model: state.model };
+        say('system', 'Plan ready. Use /build --plan to execute with fresh approvals.');
+      }
+      if (!spec.write) return;
       if (applied > 0) say('system', `Agent finished: ${applied} change(s) applied after your approval. (status "draft" only means the agent ended with a text reply — check the file diff to confirm.)`);
       else if (refused > 0) say('system', `Agent finished: ${refused} change(s) refused — no file was modified by this run.`);
       else say('system', 'Agent finished: no edit was applied in this run.');
@@ -567,6 +600,7 @@ export async function runInterface({
     if (cmd === '/help' || cmd === '/h') { say('system', HELP); return; }
     if (cmd === '/status' || cmd === '/s') {
       say('system', [
+        `Mode: ${WORK_MODES[workMode].label} · ${WORK_MODES[workMode].hint}`,
         `Provider: ${state.provider}`,
         `Key: ${state.connectionValidated ? 'registered and validated' : 'registered (untested)'}`,
         `Connection: ${state.connectionValidated ? 'validated' : 'untested'}`,
@@ -581,6 +615,7 @@ export async function runInterface({
     }
     if (cmd === '/providers') { say('system', Object.keys(providerCatalog).join('\n')); return; }
     if (cmd === '/clear') {
+      savedPlan = null;
       state.messages = []; history = []; state.turns = 0; state.files.clear();
       if (session) session.save([]);
       refreshSavedSessions();
@@ -669,6 +704,28 @@ export async function runInterface({
       say('system', `Enter the API key for ${p} — input is masked, Enter stores it, Esc cancels`);
       return;
     }
+    if (Object.hasOwn(WORK_MODES, cmd)) {
+      const spec = WORK_MODES[cmd];
+      if (!canUseMode(cmd)) return;
+      if (cmd === '/build' && rest === '--plan') {
+        if (!savedPlan || savedPlan.provider !== state.provider || savedPlan.model !== state.model) {
+          say('error', 'No saved plan for this model. Run /plan first.');
+          return;
+        }
+        workMode = cmd;
+        void runCode(savedPlan.goal + '\nProposed steps (all permissions still required):\n' + savedPlan.text);
+        return;
+      }
+      workMode = cmd;
+      say('system', 'Mode: ' + spec.label + ' · ' + spec.hint);
+      if (!rest) return;
+      if (!state.model) { say('system', 'Choose a model with /models first'); return; }
+      const task = text.slice(cmd.length).trim();
+      say('user', task);
+      if (cmd === '/chat') void runChat(task);
+      else void runCode(task, cmd);
+      return;
+    }
     if (cmd === '/code') {
       if (!state.model) { say('system', 'Choose a model with /models first'); return; }
       if (!rest) { say('error', 'Usage: /code <task>'); return; }
@@ -677,7 +734,8 @@ export async function runInterface({
     if (text.startsWith('/')) { say('error', 'Unknown command — try /help'); return; }
     if (!state.model) { say('system', 'Choose a model with /models first'); return; }
     say('user', text);
-    void runChat(text);
+    if (workMode === '/chat') void runChat(text);
+    else void runCode(text, workMode);
   }
 
   function openDialog(mode) {
