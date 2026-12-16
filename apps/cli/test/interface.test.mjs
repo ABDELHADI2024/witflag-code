@@ -888,3 +888,57 @@ test('MCP registry search never connects until approved and isolates unavailable
  await hub.close();
  assert.equal(closed,2);
 });
+
+test('Marketplace filters by purpose, changes action and refuses startup without writing',async()=>{
+ const {input,out,text}=fakeTTY();
+ const run=runInterface({input,output:out,provider:'openai',model:'m'});
+ try{
+  input.write('/marketplace\r');
+  await waitFor(()=>text().includes('MCP Marketplace'),'open');
+  input.write('pull requests');
+  await waitFor(()=>text().includes('Marketplace · 1 service'),'filter');
+  assert.match(text(),/Review pull requests/);
+  input.write('\t\t\r');
+  await waitFor(()=>text().includes('Connect on startup?'),'action');
+  input.write('n');
+  await waitFor(()=>text().includes('Startup unchanged'),'refusal');
+ }finally{input.end();await run;}
+});
+
+test('Marketplace only restores opted-in exact built-in destinations',async()=>{
+ const {createHub}=await import('../src/mcp-hub.mjs');
+ const {preferences}=await import('../src/mcp-market.mjs');
+ const {mkdtemp,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const dir=await mkdtemp(join(tmpdir(),'market-'));
+ const prefs=preferences(dir),opened=[];
+ const opts={signal:AbortSignal.timeout(5000),approve:async()=>true};
+ const hub=createHub({prefs,readProfiles:async()=>({local:{command:process.execPath}}),
+  connect:async p=>{opened.push(p.url);return {listTools:async()=>[],close:async()=>{}};}});
+ try{
+  await hub.command('remember github',opts);
+  await hub.command('remember local',opts);
+  await prefs.set('stripe','https://example.org/');
+  await hub.startup(opts.signal);
+  assert.deepEqual(opened,['https://api.githubcopilot.com/mcp/']);
+  assert.equal((await hub.command('market',opts))[0].auto,true);
+  await hub.command('forget github',opts);
+  await hub.startup(opts.signal);
+  assert.equal(opened.length,1);
+ }finally{await hub.close();await rm(dir,{recursive:true,force:true});}
+});
+
+test('Playwright install and execution require separate decisions',async()=>{
+ const {createHub}=await import('../src/mcp-hub.mjs');
+ const {playwrightProfile}=await import('../src/mcp-market.mjs');
+ let installed=0,started=0;
+ const hub=createHub({readProfiles:async()=>({}),local:playwrightProfile(process.cwd()),
+   install:async()=>{installed++;},connect:async()=>{started++;}});
+ const signal=AbortSignal.timeout(5000);
+ assert.equal(await hub.command('playwright',{signal,approve:async()=>false}),'Installation refused');
+ assert.equal(installed,0);
+ assert.equal(await hub.command('playwright',{signal,approve:async label=>label.startsWith('Install')}),'Connection refused');
+ assert.equal(installed,1);
+ assert.equal(started,0);
+});
