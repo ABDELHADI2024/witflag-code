@@ -1,0 +1,26 @@
+name: WITFLAG CLI publish
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm install --workspace @witflag/mcp --ignore-scripts --no-audit --no-fund --package-lock=false
+      - run: npm install --no-save --ignore-scripts --package-lock=false --no-audit --no-fund esbuild@0.25.12
+      - run: node scripts/package-cli.mjs
+      - run: npm pack
+        working-directory: dist/witflag-cli
+      - name: Record checksum
+        run: cd dist/witflag-cli && sha256sum *.tgz
+      - run: npm publish --access public ./dist/witflag-cli/*.tgz
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
