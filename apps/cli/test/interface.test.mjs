@@ -848,3 +848,43 @@ test('/compact stores a summary alongside intact source turns and uses it on nex
     assert.equal(snapshot.h.length,102);
   }finally{input.end();await run;}
 });
+
+test('/mcp picker filters profiles and refuses a connection before network access',async()=>{
+ const {input,out,text}=fakeTTY();
+ const run=runInterface({input,output:out,provider:'openai',model:'m'});
+ try{
+  input.write('/mcp\r');
+  await waitFor(()=>text().includes('Enter connect'),'server picker');
+  input.write('supabase\r');
+  await waitFor(()=>text().includes('Connect MCP?'),'server approval');
+  assert.match(text(),/mcp.supabase.com/);
+  input.write('n');
+  await waitFor(()=>text().includes('Connection refused'),'refused');
+ }finally{input.end();await run;}
+});
+
+test('MCP registry search never connects until approved and isolates unavailable profiles',async()=>{
+ const {createHub}=await import('../src/mcp-hub.mjs');
+ let opened=0,closed=0;
+ const hub=createHub({readProfiles:async()=>({}),request:async()=>({ok:true,json:async()=>({servers:[
+  {server:{name:'example/remote',remotes:[{type:'streamable-http',url:'https://example.org/mcp'}]}},
+  {server:{name:'example/local',remotes:[{type:'streamable-http',url:'http://localhost/mcp'}]}}
+ ]})}),connect:async p=>{
+  opened++;
+  if(p.url.includes('linear'))throw Error('offline');
+  return {listTools:async()=>[{name:'search'}],close:async()=>{closed++;}};
+ }});
+ const opts={signal:AbortSignal.timeout(5000),approve:async()=>true};
+ const result=await hub.command('search demo',opts);
+ assert.doesNotMatch(result,/localhost/);
+ assert.equal(opened,0);
+ const key=result.split(' ')[1];
+ await hub.command(key,opts);
+ await hub.command('github',opts);
+ await hub.command('linear',opts);
+ assert.deepEqual(hub.catalog(),[key+'.search','github.search']);
+ await hub.command('off github',opts);
+ assert.deepEqual(hub.catalog(),[key+'.search']);
+ await hub.close();
+ assert.equal(closed,2);
+});

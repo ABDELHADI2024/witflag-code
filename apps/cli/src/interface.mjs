@@ -1,3 +1,4 @@
+import {createHub} from './mcp-hub.mjs';
 // Full-screen terminal interface for Witflag Code, modeled on OpenCode's
 // TUI (MIT-licensed, github.com/anomalyco/opencode): fixed header/logo and
 // status, scrolling message area with live streaming, bordered prompt box,
@@ -108,6 +109,7 @@ const HELP = [
   '/login PROVIDER  store an API key (masked input)',
   '/connect [PROVIDER] connect a provider: masked key, live test, then /models',
   '/code TASK       run the coding agent on the workspace (diff approval in-interface)',
+  '/mcp             connect and manage MCP servers',
   '/compact         summarize older turns locally and show the budget',
   '/sessions [text] search saved sessions in this project',
   '/resume [id]     reopen session without replaying actions',
@@ -125,6 +127,7 @@ const PALETTE = [
   ...Object.entries(WORK_MODES).map(([label, mode]) => ({ label, hint: mode.hint, run: 'submit:' + label })),
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
+  { label: '/mcp', hint: 'connect and manage servers', run: 'submit:/mcp' },
   { label: '/compact', hint: 'summarize older turns', run: 'submit:/compact' },
   { label: '/resume', hint: 'resume a saved session', run: 'submit:/resume' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
@@ -153,6 +156,7 @@ export async function runInterface({
     throw Error('Valid --provider and --model required');
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
 
+  const mcpHub=createHub();
   let workMode = '/chat';
   let savedPlan = null;
   const state = {
@@ -300,7 +304,7 @@ export async function runInterface({
     const isPalette = state.mode === 'palette';
     const isSessions = state.mode === 'picker' && state.pickerType === 'session';
     const isProvider = state.mode === 'picker' && (state.pickerType === 'provider' || state.pickerType === 'connect');
-    const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : 'Select model';
+    const title = state.pickerType==='mcp' ? 'MCP · Enter connect · Esc close' : isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : 'Select model';
     const items = filteredPicker();
     const boxW = Math.min(width - 2, 64);
     const inner = boxW - 4;
@@ -314,7 +318,7 @@ export async function runInterface({
     }
     if (!items.length) lines.push(paintHex('│ ', THEME.border) + paintHex('  no matches', THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     lines.push(paintHex('├─ ' + '─'.repeat(Math.max(0, boxW - 5)) + '┤', THEME.border));
-    const search = state.filter || (isPalette ? 'Type to filter…' : isSessions ? 'Search sessions' : isProvider ? 'Search providers' : 'Search models');
+    const search = state.filter || (state.pickerType==='mcp'?'Filter · /mcp search WORD for more':isPalette ? 'Type to filter…' : isSessions ? 'Search sessions' : isProvider ? 'Search providers' : 'Search models');
     lines.push(paintHex('│ ', THEME.border) + paintHex(search, state.filter ? THEME.text : THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     if (isPalette) lines.push(paintHex('│ ', THEME.border) + paintHex('↑↓ navigate · Enter run · Esc close · ctrl+p close', THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     lines.push(paintHex('╰─ ' + '─'.repeat(Math.max(0, boxW - 5)) + '╯', THEME.border));
@@ -586,7 +590,8 @@ export async function runInterface({
           approveBrowser: allowBrowser ? ({ url }) =>
             confirmTool('Inspect page?', { url }) : undefined,
           mcpProfile,
-          approveMcp: mcpProfile ? ({ profile, tool, input }) =>
+          mcpHub: mcpHub.catalog().length ? mcpHub : undefined,
+          approveMcp: mcpProfile || mcpHub.catalog().length ? ({ profile, tool, input }) =>
             confirmTool('Call MCP tool?', { server: profile.executable, tool, input }) : undefined,
           approveEdit: p => decide('edit', renderDiff(p), p.path),
           approveCreate: p => decide('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`, p.path ?? p.name),
@@ -680,6 +685,25 @@ export async function runInterface({
     const rest = restParts.join(' ');
     const modelOk = id => /^[A-Za-z0-9._:/-]{1,256}$/.test(id);
     if (cmd === '/exit' || cmd === '/q') { finish(); return; }
+    if (cmd === '/mcp') {
+      const controller=new AbortController();
+      state.active=controller; state.busy=true; state.status='MCP…'; render();
+      try {
+        if (!rest) {
+          const rows=await mcpHub.command('picker',{signal:controller.signal});
+          if (!controller.signal.aborted) {
+            state.picker=rows; state.pickerType='mcp'; state.filter=''; state.pickerIdx=0; state.mode='picker';
+          }
+          return;
+        }
+        const result=await mcpHub.command(rest,{signal:controller.signal,approve:requestApproval,
+          show:message=>{say('system',message);render();}});
+        say('system',result);
+      } catch {
+        say('error','MCP unavailable. Use /mcp for profiles or /mcp search NAME.');
+      } finally {state.busy=false;state.active=null;state.status='Ready';render();}
+      return;
+    }
     if (cmd === '/compact') {
       const previous = compact;
       try {
@@ -857,6 +881,7 @@ export async function runInterface({
   function chooseDialog() {
     const items = filteredPicker();
     const chosen = items[state.pickerIdx];
+    const wasMcp = state.pickerType==='mcp';
     const wasPalette = state.mode === 'palette';
     const wasSession = state.mode === 'picker' && state.pickerType === 'session';
     const wasProvider = state.mode === 'picker' && state.pickerType === 'provider';
@@ -864,6 +889,7 @@ export async function runInterface({
     const sessionEntries = state.pickerEntries;
     state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
     if (!chosen) { render(); return; }
+    if (wasMcp) { void submit('/mcp '+chosen.split(' · ')[0]); return; }
     if (wasProvider) {
       afterProviderChosen(chosen);
       render(); return;
@@ -1040,5 +1066,6 @@ export async function runInterface({
   if (!state.provider) openProviderSetup();
   else if (!state.model) void submit('/models');
   await done;
+  await mcpHub.close();
   process.removeListener('SIGINT', onSigint);
 }
