@@ -65,3 +65,45 @@ test('MCP handles credential expiry, schema drift and disconnection without repl
  await assert.rejects(call(async()=>{await hub.close();return true;}));
  assert.equal(calls,1);
 });
+
+test('Build discovers and invokes an approved tool over loopback Streamable HTTP',async()=>{
+ const {createServer}=await import('node:http');
+ const {StreamableHTTPClientTransport}=await import('../../../packages/mcp/src/stdio.ts');
+ const {connectTransport}=await import('../../../packages/mcp/src/index.ts');
+ const {inspectAgent}=await import('../src/agent.mjs');
+ let calls=0,approvals=0,turn=0;
+ const server=createServer(async(req,res)=>{
+  if(req.method!=='POST'){res.writeHead(405).end();return;}
+  let body='';
+  for await(const chunk of req)body+=chunk;
+  const {id,method,params}=JSON.parse(body);
+  if(id===undefined){res.writeHead(202).end();return;}
+  let result;
+  if(method==='initialize')result={protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'http-fixture',version:'1'}};
+  else if(method==='tools/list')result={tools:[{name:'search',inputSchema:{type:'object',required:['query'],properties:{query:{type:'string'}}}}]};
+  else if(method==='tools/call'){
+   calls++;
+   result={content:[{type:'text',text:'found '+params.arguments.query}]};
+  }else{res.writeHead(400).end();return;}
+  res.writeHead(200,{'Content-Type':'application/json'});
+  res.end(JSON.stringify({jsonrpc:'2.0',id,result}));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const hub=createHub({readProfiles:async()=>({}),connect:async(_profile,signal)=>
+  connectTransport(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:'+server.address().port+'/mcp')),signal)});
+ try{
+  const options=opts();
+  assert.match(await hub.command('github',options),/connected/);
+  await inspectAgent({workspace:process.cwd(),provider:'openai',model:'test',goal:'find invoice',
+   mcpHub:hub,signal:options.signal,approveMcp:async p=>{approvals++;assert.equal(p.tool,'github.search');return true;},
+   request:async r=>{
+    turn++;
+    if(turn===1)r.onToolCall({id:'one',name:'find_mcp',argumentsJson:JSON.stringify({query:'github.search'})});
+    else if(turn===2){
+     assert.match(r.history.at(-1).content,/inputSchema/);
+     r.onToolCall({id:'two',name:'call_mcp',argumentsJson:JSON.stringify({tool:'github.search',inputJson:JSON.stringify({query:'invoice'})})});
+    }else{assert.match(r.history.at(-1).content,/found invoice/);r.onText('done');}
+   }});
+  assert.deepEqual([calls,approvals,turn],[1,1,3]);
+ }finally{await hub.close();server.close();server.closeAllConnections();}
+});
