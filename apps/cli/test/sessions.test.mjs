@@ -41,3 +41,38 @@ test('sessions accept every catalog provider, reject unknown providers, and list
   ]);
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
+
+import {DatabaseSync} from 'node:sqlite';
+import {mkdir} from 'node:fs/promises';
+test('v1 migration twice, explicit import, homonymous projects and stale writers',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'wit-v2-')),path=join(root,'s.db');
+ const a=join(root,'a','app'),b=join(root,'b','app');
+ const h=[{role:'user',content:'hello'},{role:'assistant',content:'ok'}];
+ const stores=[];
+ try{
+   for(const dir of [a,b])await mkdir(dir,{recursive:true});
+   const db=new DatabaseSync(path);
+   db.exec('CREATE TABLE cli_sessions(id TEXT PRIMARY KEY,provider TEXT,model TEXT,history TEXT)');
+   db.prepare('INSERT INTO cli_sessions VALUES(?,?,?,?)').run('old','openai','m',JSON.stringify(h));
+   db.close();
+   for(let i=0;i<2;i++){
+     const store=openSessions(path);
+     assert.deepEqual(store.load('old','openai','m'),h);
+     store.close();
+   }
+   for(const dir of [a,a,b])stores.push(openSessions(path,dir));
+   const [first,second,other]=stores;
+   assert.deepEqual(first.list(),[]);
+   first.importLegacy('old');
+   assert.throws(()=>first.importLegacy('old'));
+   const x=first.bind('old','openai','m'),y=second.bind('old','openai','m');
+   assert.deepEqual(x.load(),h);
+   y.load();
+   x.save(h,{mode:'/build',pending:{goal:'interrupted'}});
+   assert.throws(()=>y.save([]),/changed elsewhere/);
+   assert.deepEqual(y.load(),h);
+   assert.equal(y.meta.pending.goal,'interrupted');
+   other.save('old','openai','m',[]);
+   assert.deepEqual(first.load('old','openai','m'),h);
+ }finally{for(const store of stores)store.close();await rm(root,{recursive:true,force:true});}
+});
