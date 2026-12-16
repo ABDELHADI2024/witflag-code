@@ -33,14 +33,25 @@ test('nvidia ask surfaces tool calls from the real adapter',async()=>{
 
 test('nvidia ask sends exactly the reference NIM request shape',async()=>{
  let method,headers,body;
- const transport=async(u,init)=>{method=init.method;headers=new Headers(init.headers);body=JSON.parse(String(init.body));return new Response(sseText('ok',[1,1]),{headers:{'content-type':'text/event-stream'}});};
- await ask({provider:'nvidia',model:'nvidia/nemotron-3.5-bolt-e4b',prompt:'ping',env:{NVIDIA_API_KEY:SECRET},transport,signal:new AbortController().signal,onText:()=>{}});
+ const transport=async(u,init)=>{method=init.method;headers=new Headers(init.headers);body=JSON.parse(String(init.body));return Response.json({choices:[{message:{content:'ok'}}],usage:{prompt_tokens:1,completion_tokens:1}});};
+ const texts=[];
+ await ask({provider:'nvidia',model:'nvidia/nemotron-3.5-bolt-e4b',prompt:'ping',env:{NVIDIA_API_KEY:SECRET},transport,signal:new AbortController().signal,onText:t=>texts.push(t)});
  assert.equal(method,'POST');
  assert.equal(headers.get('content-type'),'application/json');
+ assert.equal(headers.get('accept'),'application/json');
  assert.deepEqual(Object.keys(body).sort(),['messages','model','stream']);
- assert.equal(body.stream,true);
+ assert.equal(body.stream,false);
  assert.equal(body.model,'nvidia/nemotron-3.5-bolt-e4b');
  assert.deepEqual(body.messages,[{role:'user',content:'ping'}]);
+ assert.equal(texts.join(''),'ok');
+});
+
+test('nvidia bolt with tools still requests an event stream',async()=>{
+ let headers,body;
+ const transport=async(u,init)=>{headers=new Headers(init.headers);body=JSON.parse(String(init.body));return new Response(sseText('ok',[1,1]),{headers:{'content-type':'text/event-stream'}});};
+ await ask({provider:'nvidia',model:'nvidia/nemotron-3.5-bolt-e4b',prompt:'ping',env:{NVIDIA_API_KEY:SECRET},transport,signal:new AbortController().signal,tools:[{type:'function',function:{name:'read_file',description:'Read',parameters:{type:'object',properties:{},required:[]}}}],onText:()=>{}});
+ assert.equal(headers.get('accept'),'text/event-stream');
+ assert.equal(body.stream,true);
 });
 
 test('nvidia without a key fails naming NVIDIA_API_KEY and never reaches transport',async()=>{
