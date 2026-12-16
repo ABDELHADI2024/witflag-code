@@ -429,3 +429,30 @@ test('choosing a provider with a stored key skips the key prompt and lists model
   input.write('/exit' + R);
   await run;
 });
+
+test('slow chat shows progress and explains a timeout without saving a turn', async t => {
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+  const { input, out, text } = fakeTTY();
+  const saves = [];
+  const run = runInterface({
+    provider: 'nvidia', model: 'existing', input, output: out,
+    session: { load: () => [], save: value => saves.push(value) },
+    request: ({ signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  });
+  try {
+    input.write('HI\r');
+    await waitFor(() => text().includes('Waiting for nvidia'), 'provider feedback');
+    assert.match(text(), /120s · Esc to cancel/);
+    deadline.abort();
+    await waitFor(() => text().includes('No complete response after 120s'), 'timeout');
+    assert.match(text(), /\/models/);
+    assert.deepEqual(saves, []);
+  } finally {
+    deadline.abort();
+    input.end();
+    await run;
+  }
+});
