@@ -792,3 +792,59 @@ test('restart restores plan, interrupted work and selected save target without r
     });
   } finally { await rm(root,{recursive:true,force:true}); }
 });
+
+import {prepareContext,contextLimit} from '../src/context-budget.mjs';
+
+function longSource(){
+  return Array.from({length:50},(_,i)=>[
+    {role:'user',content:i===5?'Ne pas modifier école.sql':'étape '+i},
+    {role:'assistant',content:'réponse '+i+' é'.repeat(600)}
+  ]).flat();
+}
+
+test('50 accented turns retain goal, constraint, latest pair and original after cancellation',()=>{
+  const history=longSource(), original=structuredClone(history);
+  const env={WITFLAG_CONTEXT_WINDOWS:'{"p/small":8192,"p/large":32768}'};
+  const options={history,prompt:'continue',tools:[{name:'read'}]};
+  const low=prepareContext({...options,limit:contextLimit('p','small',env)});
+  assert.ok(low.after<=low.limit && low.before>low.limit);
+  assert.deepEqual(low.history[0],history[0]);
+  assert.deepEqual(low.history.slice(-2),history.slice(-2));
+  assert.match(low.history[1].content,/école.sql/);
+  let checks=0;
+  assert.throws(()=>prepareContext({...options,limit:4096,signal:{
+    throwIfAborted(){if(++checks===5)throw Error('cancelled');}
+  }}),/cancelled/);
+  const high=prepareContext({...options,limit:contextLimit('p','large',env)});
+  assert.ok(high.history.length>low.history.length);
+  assert.deepEqual(history,original);
+});
+
+test('long tool outputs shrink without orphaning a call or result',()=>{
+  const history=[...longSource(),{role:'user',content:'active task'},
+    {role:'assistant',content:'',toolCalls:[{id:'a',name:'read_file'},{id:'b',name:'read_file'}]},
+    ...['a','b'].map(toolCallId=>({role:'tool',toolCallId,content:'x'.repeat(50000)}))];
+  const fitted=prepareContext({history,limit:4096});
+  assert.ok(fitted.after<=4096);
+  assert.deepEqual(fitted.history.at(-3).toolCalls.map(c=>c.id),fitted.history.slice(-2).map(m=>m.toolCallId));
+  assert.throws(()=>prepareContext({history:history.slice(0,-1),limit:4096}),/Incomplete/);
+});
+
+test('/compact stores a summary alongside intact source turns and uses it on next request',async()=>{
+  const {input,out,text}=fakeTTY();
+  const history=longSource();
+  let snapshot, sent;
+  const session={load:()=>history,meta:{},save:(h,m)=>{snapshot=structuredClone({h,m});}};
+  const run=runInterface({input,output:out,provider:'openai',model:'m',session,
+    request:async opts=>{sent=opts.history;opts.onText('answer');}});
+  try{
+    input.write('/compact\r');
+    await waitFor(()=>text().includes('Context:'),'context budget');
+    assert.deepEqual(snapshot.h,history);
+    assert.ok(snapshot.m.compact.manual);
+    input.write('next\r');
+    await waitFor(()=>sent,'compact request');
+    assert.ok(sent.length<history.length);
+    assert.equal(snapshot.h.length,102);
+  }finally{input.end();await run;}
+});
