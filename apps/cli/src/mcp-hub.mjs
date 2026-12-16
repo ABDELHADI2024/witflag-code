@@ -88,6 +88,7 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
  async function command(line,{approve,show,signal}){
   const [action,id,...parts]=line.trim().split(/\s+/);
   const configs=await readProfiles();
+  signal.throwIfAborted();
   const custom=Object.keys(configs).filter(n=>idPattern.test(n)&&!Object.hasOwn(presets,n));
   if(action==='picker'){
    const names=[...new Set([...Object.keys(presets),...custom,...found.keys(),...live.keys()])];
@@ -111,7 +112,7 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
    found.clear();
    for(const {server} of servers.slice(0,50)){
     const r=server.remotes?.find(x=>x.type==='streamable-http');
-    if(!r||/[?#{}]/.test(r.url))continue;
+    if(!r||typeof r.url!=='string'||/[?#{}]/.test(r.url))continue;
     try{
      const url=remote(r.url);
      if([...found.values()].some(x=>x.url===url))continue;
@@ -192,7 +193,16 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
   const schema=describe(name).inputSchema;
   if(schema.$async||!new Ajv({strict:false,validateFormats:false}).validate(schema,input))throw Error('Invalid MCP arguments');
   const active=AbortSignal.any([signal,item.controller.signal]);
-  const fresh=(await item.port.listTools(AbortSignal.any([active,AbortSignal.timeout(item.timeout)]))).find(t=>t.name===tool.name);
+  let fresh;
+  try{
+   fresh=(await item.port.listTools(AbortSignal.any([active,AbortSignal.timeout(item.timeout)]))).find(t=>t.name===tool.name);
+  }catch(e){
+   if(live.get(id)===item){
+    await disconnect(id);
+    statuses.set(id,e.code===401||e.status===401||e.name==='UnauthorizedError'?'login required · /mcp login '+id:'offline');
+   }
+   throw Error('MCP discovery failed. Reconnect '+id);
+  }
   if(!fresh||JSON.stringify(fresh.inputSchema)!==JSON.stringify(schema)){
    await disconnect(id);throw Error('Catalogue changed. Reconnect '+id);
   }
@@ -205,7 +215,7 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
    if(Buffer.byteLength(JSON.stringify(result))>65536)throw Error('Result too large');
    return result;
   }catch(e){
-   if(e.code===401||e.status===401||e.name==='UnauthorizedError'){
+   if(live.get(id)===item&&(e.code===401||e.status===401||e.name==='UnauthorizedError')){
     await disconnect(id);statuses.set(id,'login required · /mcp login '+id);
    }
    throw Error('MCP call failed. Check /mcp and verify the result before retrying.');
