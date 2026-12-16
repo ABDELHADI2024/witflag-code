@@ -329,3 +329,59 @@ test('cancelling a pending request leaves session history unchanged', async () =
     await run;
   }
 });
+
+test('a delayed credential check leaves the active provider and draft alone', async () => {
+  const { input, out, text } = fakeTTY();
+  const credential = Promise.withResolvers();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    hasCredential: () => credential.promise,
+    discover: async () => ({ models: ['m2'] }),
+    request: async r => {
+      r.onText(`Received ${r.prompt} on ${r.provider}`);
+      return { inputTokens: 1, outputTokens: 1 };
+    },
+  });
+  try {
+    input.write('/models\r');
+    await waitFor(() => text().includes('Select model'), 'picker');
+    input.write('\r');
+    await waitFor(() => text().includes('Model: m2'), 'selection');
+    input.write('/provider ollama local-model\rMy draft');
+    await waitFor(() => text().includes('My draft'), 'draft');
+    credential.resolve(false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.doesNotMatch(text(), /No API key stored for ollama/);
+    input.write('\r');
+    await waitFor(() => text().includes('Received My draft on ollama'), 'draft preserved');
+  } finally {
+    input.end();
+    await run;
+  }
+});
+
+test('masked login distinguishes invalid input from a native vault failure', async () => {
+  const { input, out, text } = fakeTTY();
+  const key = 'disposable-key-1234';
+  let attempts = 0;
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    storeSecret: async () => {
+      attempts++;
+      throw Error('Vault failed for ' + key);
+    },
+    request: async () => { throw Error('unused'); },
+  });
+  try {
+    input.write('/login nvidia\r\r');
+    await waitFor(() => text().includes('Invalid credential'), 'invalid input message');
+    assert.equal(attempts, 0);
+    input.write('/login nvidia\r' + key + '\r');
+    await waitFor(() => text().includes('Could not store the credential in the native vault'), 'vault failure message');
+    assert.equal(attempts, 1);
+    assert.ok(!text().includes(key), 'Neither the credential nor the vault error should be rendered');
+  } finally {
+    input.end();
+    await run;
+  }
+});

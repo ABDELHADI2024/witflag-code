@@ -24,7 +24,7 @@ import { fitContext } from './context-budget.mjs';
 import { listModels } from './models.mjs';
 import { providerCatalog } from './provider-catalog.mjs';
 import { renderDiff } from './diff.mjs';
-import { validCredential, resolveCredential } from './credentials.mjs';
+import { credentialName, validCredential, resolveCredential } from './credentials.mjs';
 import { lazyVault } from './vault.mjs';
 import { terminalText } from './tui-status.mjs';
 
@@ -622,21 +622,22 @@ export async function runInterface({
       } else if (item?.run.startsWith('submit:')) void submit(item.run.slice(7));
       render(); return;
     }
+    const selectedProvider = state.provider;
     state.model = chosen;
-    void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {});
+    void Promise.resolve().then(() => onModelSelected(selectedProvider, chosen)).catch(() => {});
     say('system', `Model: ${chosen}`);
-    // Like OpenCode's connect flow: picking a model while this profile has
-    // no credential for its provider immediately asks for the key (masked)
-    // instead of failing on the next message.
-    if (providerCatalog[state.provider].credential) {
+    // Offer masked login only while the selected model is still active and
+    // the prompt is idle. Vault reads can finish after the user starts typing.
+    if (providerCatalog[selectedProvider].credential) {
       void (async () => {
-        let ok = false;
-        try { ok = await hasCredential(state.provider); } catch { ok = false; }
-        if (!ok && !state.quit && state.mode === 'input') {
-          state.mode = 'secret'; state.secretProvider = state.provider; state.input = ''; state.cursor = 0;
-          state.status = `Enter API key for ${state.provider} (masked)`;
-          say('system', `No API key stored for ${state.provider} yet — enter it now (masked, Enter stores it, Esc cancels):`);
-        }
+        let hasKey = false;
+        try { hasKey = await hasCredential(selectedProvider); } catch { hasKey = false; }
+        if (hasKey || state.quit || state.busy || state.mode !== 'input' || state.input ||
+            state.provider !== selectedProvider || state.model !== chosen) return;
+        state.mode = 'secret';
+        state.secretProvider = selectedProvider;
+        state.status = `Enter API key for ${selectedProvider} (masked)`;
+        say('system', `No API key stored for ${selectedProvider} yet — enter it now (masked, Enter stores it, Esc cancels):`);
       })();
     }
   }
@@ -715,13 +716,20 @@ export async function runInterface({
       }
       if (ch === '\r' || ch === '\n') {
         if (state.mode === 'secret') {
-          const secret = state.input; const p = state.secretProvider;
-          state.input = ''; state.cursor = 0; state.mode = 'input'; state.busy = true; state.status = 'Storing credential…'; render();
-          Promise.resolve()
-            .then(() => { if (!validCredential(secret)) throw Error('Invalid credential'); return storeSecret(p, secret); })
-            .then(() => say('system', `Credential stored for ${p} in the native vault`))
-            .catch(() => say('error', 'Invalid credential — nothing was stored'))
-            .finally(() => { state.busy = false; state.status = 'Ready'; render(); });
+          const secret = state.input;
+          const provider = state.secretProvider;
+          state.input = ''; state.cursor = 0; state.mode = 'input'; state.secretProvider = null;
+          if (!validCredential(secret)) {
+            state.status = 'Ready';
+            say('error', 'Invalid credential — nothing was stored');
+          } else {
+            state.busy = true; state.status = 'Storing credential…'; render();
+            Promise.resolve()
+              .then(() => storeSecret(provider, secret))
+              .then(() => say('system', `Credential stored for ${provider} in the native vault`))
+              .catch(() => say('error', `Could not store the credential in the native vault. Use ${credentialName(provider)} in your environment or retry /login ${provider}.`))
+              .finally(() => { state.busy = false; state.status = 'Ready'; render(); });
+          }
         } else {
           const line = state.input;
           state.input = ''; state.cursor = 0;
