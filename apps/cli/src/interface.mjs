@@ -127,7 +127,7 @@ const PALETTE = [
   ...Object.entries(WORK_MODES).map(([label, mode]) => ({ label, hint: mode.hint, run: 'submit:' + label })),
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
-  { label: '/mcp', hint: 'connect and manage servers', run: 'submit:/mcp' },
+  { label: '/mcp', hint: 'MCP Marketplace', run: 'submit:/mcp' },
   { label: '/compact', hint: 'summarize older turns', run: 'submit:/compact' },
   { label: '/resume', hint: 'resume a saved session', run: 'submit:/resume' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
@@ -157,6 +157,9 @@ export async function runInterface({
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
 
   const mcpHub=createHub();
+  const startup=new AbortController();
+  let actionIndex=0;
+  const selectedAction=card=>card.actions[actionIndex%card.actions.length];
   let workMode = '/chat';
   let savedPlan = null;
   const state = {
@@ -218,6 +221,12 @@ export async function runInterface({
   const filteredPicker = () => {
     const all = state.mode === 'palette' ? PALETTE.map(p => p.label) : (state.picker ?? []);
     const q = state.filter.trim().toLowerCase();
+    if(state.mode==='picker'&&state.pickerType==='mcp'){
+      return all.filter(key=>{
+        const c=state.pickerEntries.get(key);
+        return [key,c.category,c.description,c.status,c.target].join(' ').toLowerCase().includes(q);
+      });
+    }
     return q ? all.filter(x => x.toLowerCase().includes(q)) : all;
   };
 
@@ -300,11 +309,31 @@ export async function runInterface({
     return lines;
   }
 
+  function marketplace(width,rows){
+    const keys=filteredPicker(),card=state.pickerEntries.get(keys[state.pickerIdx]);
+    const w=Math.max(10,Math.min(76,width-2));
+    const line=(s,color=THEME.text)=>paintHex(terminalText(s).slice(0,w),color);
+    const out=[line('MCP Marketplace · '+keys.length+(keys.length===1?' service':' services'),THEME.primary),
+      line('Find › '+(state.filter||'Name, category or task'),THEME.secondary)];
+    const n=Math.max(1,rows-7),start=Math.max(0,state.pickerIdx-n+1);
+    for(const key of keys.slice(start,start+n)){
+      const c=state.pickerEntries.get(key),active=c===card;
+      out.push(line((active?'▶ ':'  ')+c.badge+'  '+key.padEnd(14)+' '+c.category.padEnd(10)+' '+c.status+(c.auto?' ★':''),active?THEME.primary:THEME.text));
+    }
+    if(!card)return [...out,line('No matches · Ctrl+F search public registry',THEME.muted)];
+    const labels={remember:'enable startup',forget:'disable startup',off:'disconnect',login:'sign in',tools:'list tools',connect:card.status==='install'?'install':'connect'};
+    out.push(line('─'.repeat(w),THEME.border),line(card.description),
+      line(card.target,THEME.muted),line('Enter '+labels[selectedAction(card)]+' · Tab change action · Esc close',THEME.primary),
+      line('↑↓ choose · Ctrl+F search public registry',THEME.muted));
+    return out.slice(-rows);
+  }
+
   function dialogLines(width, bodyRows) {
+    if(state.pickerType==='mcp')return marketplace(width,bodyRows);
     const isPalette = state.mode === 'palette';
     const isSessions = state.mode === 'picker' && state.pickerType === 'session';
     const isProvider = state.mode === 'picker' && (state.pickerType === 'provider' || state.pickerType === 'connect');
-    const title = state.pickerType==='mcp' ? 'MCP · Enter connect · Esc close' : isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : 'Select model';
+    const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : 'Select model';
     const items = filteredPicker();
     const boxW = Math.min(width - 2, 64);
     const inner = boxW - 4;
@@ -318,7 +347,7 @@ export async function runInterface({
     }
     if (!items.length) lines.push(paintHex('│ ', THEME.border) + paintHex('  no matches', THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     lines.push(paintHex('├─ ' + '─'.repeat(Math.max(0, boxW - 5)) + '┤', THEME.border));
-    const search = state.filter || (state.pickerType==='mcp'?'Filter · /mcp search WORD for more':isPalette ? 'Type to filter…' : isSessions ? 'Search sessions' : isProvider ? 'Search providers' : 'Search models');
+    const search = state.filter || (isPalette ? 'Type to filter…' : isSessions ? 'Search sessions' : isProvider ? 'Search providers' : 'Search models');
     lines.push(paintHex('│ ', THEME.border) + paintHex(search, state.filter ? THEME.text : THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     if (isPalette) lines.push(paintHex('│ ', THEME.border) + paintHex('↑↓ navigate · Enter run · Esc close · ctrl+p close', THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     lines.push(paintHex('╰─ ' + '─'.repeat(Math.max(0, boxW - 5)) + '╯', THEME.border));
@@ -432,6 +461,7 @@ export async function runInterface({
   const finish = () => {
     if (state.quit) return;
     state.quit = true;
+    startup.abort();
     state.active?.abort();
     if (state.pendingApprove) settleApproval(false);
     input.removeListener('data', onData);
@@ -685,14 +715,22 @@ export async function runInterface({
     const rest = restParts.join(' ');
     const modelOk = id => /^[A-Za-z0-9._:/-]{1,256}$/.test(id);
     if (cmd === '/exit' || cmd === '/q') { finish(); return; }
-    if (cmd === '/mcp') {
+    if (cmd === '/mcp' || cmd === '/marketplace') {
       const controller=new AbortController();
       state.active=controller; state.busy=true; state.status='MCP…'; render();
       try {
-        if (!rest) {
-          const rows=await mcpHub.command('picker',{signal:controller.signal});
+        if (!rest || rest.startsWith('search ')) {
+          const signal=controller.signal;
+          if(rest){
+            const result=await mcpHub.command(rest,{signal});
+            if(!result.startsWith('/mcp ')){say('system',result);return;}
+          }
+          const rows=await mcpHub.command('market',{signal});
+          if(rest)rows.sort((a,b)=>Number(b.category==='Registry')-Number(a.category==='Registry'));
           if (!controller.signal.aborted) {
-            state.picker=rows; state.pickerType='mcp'; state.filter=''; state.pickerIdx=0; state.mode='picker';
+            actionIndex=0;
+            state.pickerEntries=new Map(rows.map(c=>[c.key,c]));
+            state.picker=rows.map(c=>c.key); state.pickerType='mcp'; state.filter=''; state.pickerIdx=0; state.mode='picker';
           }
           return;
         }
@@ -889,7 +927,11 @@ export async function runInterface({
     const sessionEntries = state.pickerEntries;
     state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
     if (!chosen) { render(); return; }
-    if (wasMcp) { void submit('/mcp '+chosen.split(' · ')[0]); return; }
+    if (wasMcp) {
+      const card=sessionEntries.get(chosen);
+      void submit('/mcp '+selectedAction(card)+' '+card.key);
+      return;
+    }
     if (wasProvider) {
       afterProviderChosen(chosen);
       render(); return;
@@ -948,6 +990,7 @@ export async function runInterface({
       if (ch === ESC) {
         const seq = s.slice(i, i + 3);
         const inDialog = state.mode === 'picker' || state.mode === 'palette';
+        if(inDialog&&state.pickerType==='mcp')actionIndex=0;
         const pageSeq = s.slice(i, i + 4);
         if (pageSeq === `${ESC}[5~` || pageSeq === `${ESC}[6~`) {
           if (state.mode === 'approve' && state.diffPanel) {
@@ -1006,6 +1049,15 @@ export async function runInterface({
       }
       if (state.busy) { i++; continue; }
       if (state.mode === 'picker' || state.mode === 'palette') {
+        if(state.pickerType==='mcp'){
+          if(ch==='\t'){actionIndex++;i++;render();continue;}
+          if(ch==='\x06'&&state.filter.trim()){
+            const query=state.filter.trim().slice(0,120);
+            state.mode='input';state.pickerType='model';state.picker=null;state.pickerEntries=null;state.filter='';
+            void submit('/mcp search '+query);i++;continue;
+          }
+          actionIndex=ch==='\r'||ch==='\n'?actionIndex:0;
+        }
         if (ch === '\r' || ch === '\n') { chooseDialog(); i++; render(); continue; }
         if (ch === '\x7f' || ch === '\b') { state.filter = state.filter.slice(0, -1); state.pickerIdx = 0; i++; render(); continue; }
         if (ch >= ' ') { state.filter += ch; state.pickerIdx = 0; i++; render(); continue; }
@@ -1065,7 +1117,14 @@ export async function runInterface({
   render();
   if (!state.provider) openProviderSetup();
   else if (!state.model) void submit('/models');
+  const restoring=mcpHub.startup(startup.signal).then(results=>{
+    if(results.length&&!state.quit){
+      say('system','MCP startup · '+results.filter(r=>r.status==='fulfilled'&&r.value.includes(' connected ·')).length+'/'+results.length+' connected · /mcp for details');
+      render();
+    }
+  }).catch(()=>{if(!state.quit)say('error','MCP startup preferences unavailable');});
   await done;
+  await restoring;
   await mcpHub.close();
   process.removeListener('SIGINT', onSigint);
 }
