@@ -99,6 +99,7 @@ test('code mode shows the diff and applies only after keyboard approval', async 
       request: async () => { throw Error('agent injected'); },
       agent: async opts => {
         const ok = await opts.approveEdit({ path: 'calc.mjs', before: 'return a - b;', after: 'return a + b;' });
+        if (ok) opts.onActivity({phase:'write-confirmed', path:'calc.mjs'});
         opts.onText(ok ? 'APPLIED' : 'REFUSED');
         return { status: ok ? 'applied' : 'denied' };
       },
@@ -568,4 +569,26 @@ test('/status distinguishes key, connection, models and inference states', async
   assert.match(text(), /Connection: validated/);
   input.write('/exit' + R);
   await run;
+});
+
+test('approval without a completed write never counts as a change', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'm', workspace: '.', allowRead: true, allowWrite: true,
+    input, output: out,
+    agent: async opts => {
+      await opts.approveEdit({path:'a.txt', before:'a', after:'b'});
+      return {status:'draft'};
+    }
+  });
+  try {
+    input.write('/code edit\r');
+    await waitFor(() => text().includes('Apply this edit?'), 'approval');
+    input.write('y');
+    await waitFor(() => text().includes('Agent finished:'), 'summary');
+    assert.doesNotMatch(text(), /1 change\(s\) applied/);
+  } finally {
+    input.end();
+    await run;
+  }
 });
