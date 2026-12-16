@@ -17,6 +17,9 @@
 // masked and never rendered or logged, and provider failures leave history
 // unchanged. Command parsing is by first token, so `/models anything`
 // still opens the model dialog.
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ProviderFailure } from '../../../packages/providers/src/availability.ts';
 import { ask } from './ask.mjs';
 import { inspectAgent } from './agent.mjs';
@@ -142,7 +145,8 @@ export async function runInterface({
     messages: [], input: '', cursor: 0, historyNav: [], histIdx: -1,
     busy: false, status: 'Ready', mode: 'input', // input|secret|picker|palette|approve
     secretProvider: null, picker: null, pickerEntries: null, pickerType: 'model', pickerIdx: 0, filter: '',
-    pendingApprove: null, active: null, turns: 0, quit: false, connecting: false, connectionValidated: false, inferenceOk: false,
+    pendingApprove: null, active: null, turns: 0, quit: false, connecting: false, catalog: 'unknown', storedKeys: new Set(),
+    chatCheck: 'not exercised yet', toolCheck: 'not exercised yet',
     sidebarOpen: true, savedSessions: [], homeDismissed: false,
     files: new Map(), // path -> 'proposed' | 'modified' (this session only)
     diffPanel: null, // {path, lines, scroll} while an approval is pending
@@ -259,7 +263,7 @@ export async function runInterface({
     const isPalette = state.mode === 'palette';
     const isSessions = state.mode === 'picker' && state.pickerType === 'session';
     const isProvider = state.mode === 'picker' && ['provider', 'connect'].includes(state.pickerType);
-    const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : 'Select model';
+    const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : state.pickerType === 'probe' ? 'Select model · Enter tests chat + tools (up to 2 API calls)' : 'Select model';
     const items = filteredPicker();
     const boxW = Math.min(width - 2, 64);
     const inner = boxW - 4;
@@ -449,13 +453,14 @@ export async function runInterface({
       while (next.length > 2 && Buffer.byteLength(JSON.stringify(next)) > 2097152) next.splice(0, 2);
       if (session) session.save(next);
       refreshSavedSessions();
-      history = next; state.turns = Math.floor(history.length / 2); state.inferenceOk = true; state.connectionValidated = true;
+      history = next; state.turns = Math.floor(history.length / 2); state.chatCheck = msg.text.trim() ? 'operational' : 'empty response';
       if (usage) say('system', `Tokens: ${usage.inputTokens} in / ${usage.outputTokens} out`);
     } catch (error) {
       state.messages = state.messages.filter(m => m !== msg);
       const reason = deadline.aborted && !controller.signal.aborted
         ? `No complete response after ${timeoutSeconds}s. Retry or use /models to switch models`
         : requestFailure(error, controller.signal);
+      if (!controller.signal.aborted) state.chatCheck = reason;
       say('error', `${reason}; history unchanged`);
     } finally {
       clearInterval(progress);
@@ -533,16 +538,82 @@ export async function runInterface({
       openMaskedLogin(p, `No API key stored for ${p} yet — enter it now (masked, Enter stores it, Esc cancels):`);
     })();
   };
+  function resetChecks() {
+    state.chatCheck = 'not exercised yet';
+    state.toolCheck = 'not exercised yet';
+  }
+
+  async function checkModel() {
+    const controller = new AbortController();
+    state.active = controller;
+    state.busy = true;
+    state.status = 'Testing chat… Esc cancels';
+    render();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
+    const options = { provider: state.provider, model: state.model, history: [], signal };
+    let phase = 'chatCheck';
+    try {
+      let answered = false;
+      await request({ ...options, prompt: 'Reply with OK.',
+        onText: text => { if (text.trim()) answered = true; } });
+      signal.throwIfAborted();
+      if (!answered) throw Error('Empty response');
+      state.chatCheck = 'operational';
+      say('system', 'Chat verified. Testing tool calls…');
+      phase = 'toolCheck';
+      state.status = 'Testing tool calls… Esc cancels';
+      render();
+      const calls = [];
+      await request({
+        ...options, prompt: 'Call witflag_probe once with no arguments.',
+        tools: [{ type: 'function', function: {
+          name: 'witflag_probe', description: 'Test a temporary file edit.',
+          parameters: { type: 'object', properties: {}, additionalProperties: false }
+        } }],
+        onText: () => {},
+        onToolCall: call => calls.push(call)
+      });
+      signal.throwIfAborted();
+      if (calls.length !== 1 || calls[0].name !== 'witflag_probe' ||
+          !/^\s*\{\s*\}\s*$/.test(calls[0].argumentsJson)) {
+        state.toolCheck = 'no valid test call';
+      } else {
+        // The model cannot supply a path, command, or file content.
+        const dir = await mkdtemp(join(tmpdir(), 'witflag-probe-'));
+        try {
+          const file = join(dir, 'probe.txt');
+          await writeFile(file, 'before', { flag: 'wx' });
+          signal.throwIfAborted();
+          await writeFile(file, 'after');
+          state.toolCheck = (await readFile(file, 'utf8')) === 'after' ? 'temporary edit verified' : 'edit failed';
+        } finally {
+          await rm(dir, { recursive: true, force: true });
+        }
+      }
+      say('system', 'Tools: ' + state.toolCheck);
+    } catch (error) {
+      state[phase] = signal.aborted ? 'cancelled or timed out' : requestFailure(error, signal);
+      say('error', (phase === 'chatCheck' ? 'Chat: ' : 'Tools: ') + state[phase]);
+    } finally {
+      state.active = null;
+      state.busy = false;
+      state.status = 'Ready';
+      render();
+    }
+  }
+
   const startConnect = p => {
-    state.provider = p; state.model = null; state.inferenceOk = false; state.connectionValidated = false; state.connecting = true;
-    if (!providerCatalog[p].credential) { state.connecting = false; say('system', `${p} is local — no key required`); void submit('/models'); return; }
+    if (p !== state.provider) { history = []; state.turns = 0; }
+    state.provider = p; state.model = null; resetChecks(); state.catalog = 'unknown'; state.connecting = true;
+    if (!providerCatalog[p].credential) { state.connecting = false; say('system', `${p} is local — no key required`); void validateConnection(p); return; }
     say('system', `Connecting to ${p}: enter the API key (masked). A new key replaces the stored one — no PowerShell needed.`);
     state.mode = 'secret'; state.secretProvider = p; state.input = ''; state.cursor = 0;
     state.status = `Connect ${p} — enter API key (masked)`;
     render();
   };
-  const showModels = result => {
-    state.picker = result.models.slice(0, 100); state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
+  const showModels = (result, probe = false) => {
+    state.catalog = String(result.models.length);
+    state.picker = result.models.slice(0, 100); state.pickerEntries = null; state.pickerType = probe ? 'probe' : 'model'; state.filter = '';
     state.pickerIdx = Math.max(0, state.picker.indexOf(state.model));
     state.mode = 'picker';
     if (!state.picker.length) say('error', 'No models returned');
@@ -550,15 +621,19 @@ export async function runInterface({
   const validateConnection = async p => {
     state.busy = true; state.status = `Testing connection to ${p}…`; render();
     try {
-      const result = await discover(p, {});
+      const controller = new AbortController();
+      state.active = controller;
+      const result = await discover(p, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]) });
+      controller.signal.throwIfAborted();
       const count = result.models.length;
-      state.connectionValidated = true;
-      say('system', `Connection validated for ${p} — key registered, ${count} model${count === 1 ? '' : 's'} available.`);
+      say('system', `Catalog loaded for ${p} — ${count} model${count === 1 ? '' : 's'} available.`);
       state.busy = false; state.status = 'Ready';
-      showModels(result);
+      showModels(result, true);
     } catch (e) {
-      state.busy = false; state.status = 'Ready'; state.connectionValidated = false;
-      say('error', `Connection test failed: ${clear(e?.message ?? 'unknown error')}` + '\n' + `Check the key and run /connect ${p} to replace it.`);
+      state.busy = false; state.status = 'Ready'; state.catalog = 'failed';
+      say('error', `Connection test failed: ${/^Model discovery HTTP [0-9]{3}$/.test(e?.message) ? e.message : 'catalog unavailable'}` + '\n' + `Check the key and run /connect ${p} to replace it.`);
+    } finally {
+      state.active = null;
       render();
     }
   };
@@ -574,11 +649,11 @@ export async function runInterface({
     if (cmd === '/status' || cmd === '/s') {
       say('system', [
         `Provider: ${state.provider}`,
-        `Key: ${state.connectionValidated ? 'registered and validated' : 'registered (untested)'}`,
-        `Connection: ${state.connectionValidated ? 'validated' : 'untested'}`,
+        `Key: ${!providerCatalog[state.provider]?.credential ? 'not required' : process.env[credentialName(state.provider)] ? 'environment (takes priority)' : state.storedKeys.has(state.provider) ? 'stored in vault' : 'not checked'}`,
         `Model: ${state.model ?? 'not selected'}`,
-        `Models listed: ${state.connectionValidated ? 'yes' : 'unknown'}`,
-        `Inference: ${state.inferenceOk ? 'operational' : 'not exercised yet'}`,
+        `Models listed: ${state.catalog}`,
+        `Inference: ${state.chatCheck}`,
+        `Tools: ${state.toolCheck}`,
         `Workspace: ${state.workspace ?? 'not selected'}`,
         `Session: ${sessionFixed ? 'persistent' : 'temporary'}`,
         `Turns: ${state.turns}`,
@@ -641,16 +716,17 @@ export async function runInterface({
     }
     if (cmd === '/model') {
       if (!modelOk(rest)) { say('error', 'Invalid model'); return; }
-      state.model = rest; void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {}); say('system', `Model: ${rest}`); return;
+      resetChecks(); state.model = rest; void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {}); say('system', `Model: ${rest}`); return;
     }
     if (cmd === '/provider') {
       const [p, m] = restParts;
       if (!Object.hasOwn(providerCatalog, p) || !modelOk(m ?? '')) { say('error', 'Invalid provider or model'); return; }
-      state.provider = p; state.model = m; history = []; state.turns = 0;
+      resetChecks(); state.catalog = 'unknown'; state.provider = p; state.model = m; history = []; state.turns = 0;
       void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {});
       say('system', `Provider changed to ${p}/${m}; history cleared`); return;
     }
     if (cmd === '/connect') {
+      if (sessionFixed) { say('error', 'Use a temporary session to connect a new model.'); return; }
       const p = restParts[0];
       if (p && !Object.hasOwn(providerCatalog, p)) { say('error', 'Unknown provider — try /providers'); return; }
       if (p) { startConnect(p); return; }
@@ -690,6 +766,7 @@ export async function runInterface({
     const wasPalette = state.mode === 'palette';
     const wasSession = state.mode === 'picker' && state.pickerType === 'session';
     const wasProvider = state.mode === 'picker' && state.pickerType === 'provider';
+    const wasProbe = state.mode === 'picker' && state.pickerType === 'probe';
     const wasConnect = state.mode === 'picker' && state.pickerType === 'connect';
     const sessionEntries = state.pickerEntries;
     state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
@@ -725,9 +802,14 @@ export async function runInterface({
       render(); return;
     }
     const selectedProvider = state.provider;
+    resetChecks();
     state.model = chosen;
     void Promise.resolve().then(() => onModelSelected(selectedProvider, chosen)).catch(() => {});
     say('system', `Model: ${chosen}`);
+    if (wasProbe) {
+      void checkModel();
+      return;
+    }
     // Offer masked login only while the selected model is still active and
     // the prompt is idle. Vault reads can finish after the user starts typing.
     if (providerCatalog[selectedProvider].credential) {
@@ -829,6 +911,9 @@ export async function runInterface({
             Promise.resolve()
               .then(() => storeSecret(provider, secret))
               .then(() => {
+                state.storedKeys.add(provider);
+                if (provider === state.provider) resetChecks();
+                if (process.env[credentialName(provider)]) say('system', 'Environment key takes priority over the saved key.');
                 if (state.connecting) { state.connecting = false; return validateConnection(provider); }
                 else { say('system', `Credential stored for ${provider} in the native vault`); if (!state.model) openModelPicker(); }
               })
