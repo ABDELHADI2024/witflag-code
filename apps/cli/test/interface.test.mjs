@@ -536,3 +536,38 @@ test('/status distinguishes key, connection, models and inference states', async
   input.write('/exit' + R);
   await run;
 });
+
+for (const entry of ['/connect', '\x10/connect']) {
+  test('connect selects a provider before a model via ' + (entry.startsWith('/') ? 'command' : 'palette'), async () => {
+    const { input, out, text } = fakeTTY();
+    const selected = [];
+    const providers = [];
+    const run = runInterface({
+      provider: 'openai', model: 'previous', input, output: out,
+      hasCredential: async () => true,
+      storeSecret: async provider => { providers.push(provider); },
+      discover: async provider => {
+        providers.push(provider);
+        return { models: ['nvidia/bolt'] };
+      },
+      onModelSelected: (provider, model) => selected.push([provider, model]),
+    });
+    try {
+      input.write(entry + R);
+      await waitFor(() => text().includes('Select provider'), 'provider dialog');
+      input.write('nvidia' + R);
+      await waitFor(() => text().includes('Connect nvidia'), 'masked login');
+      assert.deepEqual(selected, []);
+      input.write('test-only-secret' + R);
+      await waitFor(() => text().includes('Select model'), 'models');
+      input.write(R);
+      await waitFor(() => selected.length === 1, 'persist selection');
+      assert.deepEqual(selected, [['nvidia', 'nvidia/bolt']]);
+      assert.deepEqual(providers, ['nvidia', 'nvidia']);
+      assert.doesNotMatch(text(), /test-only-secret/);
+    } finally {
+      input.end();
+      await run;
+    }
+  });
+}
