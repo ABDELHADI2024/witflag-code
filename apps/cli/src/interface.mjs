@@ -224,7 +224,7 @@ export async function runInterface({
     if(state.mode==='picker'&&state.pickerType==='mcp'){
       return all.filter(key=>{
         const c=state.pickerEntries.get(key);
-        return [key,c.category,c.description,c.status,c.target].join(' ').toLowerCase().includes(q);
+        return [key,c.category,c.description,c.status,c.target,c.star?'favorite':'',c.hint?'recommended':''].join(' ').toLowerCase().includes(q);
       });
     }
     return q ? all.filter(x => x.toLowerCase().includes(q)) : all;
@@ -318,12 +318,12 @@ export async function runInterface({
     const n=Math.max(1,rows-7),start=Math.max(0,state.pickerIdx-n+1);
     for(const key of keys.slice(start,start+n)){
       const c=state.pickerEntries.get(key),active=c===card;
-      out.push(line((active?'▶ ':'  ')+c.badge+'  '+key.padEnd(14)+' '+c.category.padEnd(10)+' '+c.status+(c.auto?' ★':''),active?THEME.primary:THEME.text));
+      out.push(line((active?'▶ ':'  ')+(c.star?'★ ':c.hint?'◆ ':'  ')+c.badge+'  '+key.padEnd(15)+' '+c.category.padEnd(10)+' '+c.status+(c.auto?' auto':''),active?THEME.primary:THEME.text));
     }
     if(!card)return [...out,line('No matches · Ctrl+F search public registry',THEME.muted)];
-    const labels={remember:'enable startup',forget:'disable startup',off:'disconnect',login:'sign in',tools:'list tools',connect:card.status==='install'?'install':'connect'};
+    const labels={check:'diagnose',star:'add favorite',unstar:'remove favorite',remember:'enable startup',forget:'disable startup',off:'disconnect',login:'sign in',tools:'list tools',connect:card.status==='install'?'install':'connect'};
     out.push(line('─'.repeat(w),THEME.border),line(card.description),
-      line(card.target,THEME.muted),line('Enter '+labels[selectedAction(card)]+' · Tab change action · Esc close',THEME.primary),
+      line((card.hint?'◆ '+card.hint+' · ':'')+card.target,THEME.muted),line('Enter '+labels[selectedAction(card)]+' · Tab change action · Esc close',THEME.primary),
       line('↑↓ choose · Ctrl+F search public registry',THEME.muted));
     return out.slice(-rows);
   }
@@ -725,7 +725,7 @@ export async function runInterface({
             const result=await mcpHub.command(rest,{signal});
             if(!result.startsWith('/mcp ')){say('system',result);return;}
           }
-          const rows=await mcpHub.command('market',{signal});
+          const rows=await mcpHub.command('market',{signal,workspace:allowRead?state.workspace:undefined});
           if(rest)rows.sort((a,b)=>Number(b.category==='Registry')-Number(a.category==='Registry'));
           if (!controller.signal.aborted) {
             actionIndex=0;
