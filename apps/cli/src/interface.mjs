@@ -20,7 +20,7 @@
 import { ProviderFailure } from '../../../packages/providers/src/availability.ts';
 import { ask } from './ask.mjs';
 import { inspectAgent } from './agent.mjs';
-import { fitContext } from './context-budget.mjs';
+import { prepareContext, budgetLine } from './context-budget.mjs';
 import { listModels } from './models.mjs';
 import { providerCatalog } from './provider-catalog.mjs';
 import { renderDiff } from './diff.mjs';
@@ -108,6 +108,7 @@ const HELP = [
   '/login PROVIDER  store an API key (masked input)',
   '/connect [PROVIDER] connect a provider: masked key, live test, then /models',
   '/code TASK       run the coding agent on the workspace (diff approval in-interface)',
+  '/compact         summarize older turns locally and show the budget',
   '/sessions [text] search saved sessions in this project',
   '/resume [id]     reopen session without replaying actions',
   '/sidebar         toggle the session sidebar',
@@ -124,6 +125,7 @@ const PALETTE = [
   ...Object.entries(WORK_MODES).map(([label, mode]) => ({ label, hint: mode.hint, run: 'submit:' + label })),
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
+  { label: '/compact', hint: 'summarize older turns', run: 'submit:/compact' },
   { label: '/resume', hint: 'resume a saved session', run: 'submit:/resume' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
   { label: '/sidebar', hint: 'toggle session sidebar (ctrl+b)', run: 'submit:/sidebar' },
@@ -164,6 +166,7 @@ export async function runInterface({
     diffPanel: null, // {path, lines, scroll} while an approval is pending
   };
   const providerLabel = () => state.provider ?? 'select a provider';
+  let compact = null;
   let history = [];
   if (session) history = session.load();
   const sessionFixed = Boolean(session);
@@ -181,6 +184,7 @@ export async function runInterface({
   function restore(h) {
     const meta = session?.meta ?? {};
     loadHistoryInto(h);
+    compact = meta.compact ?? null;
     state.historyNav = []; state.histIdx = -1;
     state.files = new Map(meta.files ?? []);
     sessionLabel = session?.id ?? sessionLabel;
@@ -190,7 +194,7 @@ export async function runInterface({
     if (meta.pending) state.messages.push({role:'system', text:clear('Interrupted ' + meta.pending.mode + ' (not replayed): ' + meta.pending.goal)});
   }
   function checkpoint(pending = null) {
-    return { mode:workMode, plan:savedPlan, files:[...state.files].filter(([,v]) => v === 'modified'), pending };
+    return { compact, mode:workMode, plan:savedPlan, files:[...state.files].filter(([,v]) => v === 'modified'), pending };
   }
   function persist(next, pending = null) {
     try { session?.save(next, checkpoint(pending)); }
@@ -479,7 +483,13 @@ export async function runInterface({
     const progress = setInterval(updateProgress, 1000);
     try {
       if (session?.meta) persist(history, {mode:'/chat',goal:text});
-      const fitted = fitContext({ prompt: text, history, maxBytes: 1048576 });
+      const fitted = prepareContext({provider:state.provider,model:state.model,prompt:text,history,
+        force:Boolean(compact?.manual),signal:controller.signal});
+      if (fitted.summary) {
+        compact = {...fitted.summary,manual:Boolean(compact?.manual)};
+        if (session?.meta) persist(history,{mode:'/chat',goal:text});
+        say('system',budgetLine(fitted));
+      }
       const usage = await request({
         provider: state.provider, model: state.model, prompt: text, history: fitted.history,
         signal: AbortSignal.any([controller.signal, deadline]),
@@ -546,8 +556,13 @@ export async function runInterface({
         goal: spec.instruction ? spec.instruction + '\n' + goal : goal,
         signal,
         request: session?.meta && history.length ? opts => {
-          const prior = fitContext({prompt:'',history,maxBytes:65536}).history;
-          return request({...opts,history:[...prior,...opts.history]});
+          const fitted = prepareContext({...opts,history:[...history,...opts.history],force:Boolean(compact?.manual)});
+          if (fitted.summary) {
+            say('system',budgetLine(fitted));
+            compact = {...fitted.summary,manual:Boolean(compact?.manual)};
+            persist(history,pending);
+          }
+          return request({...opts,history:fitted.history});
         } : request,
         onActivity: e => {
           if (e?.phase === 'tool-returned' && Object.hasOwn(counts, e.tool)) counts[e.tool]++;
@@ -665,6 +680,18 @@ export async function runInterface({
     const rest = restParts.join(' ');
     const modelOk = id => /^[A-Za-z0-9._:/-]{1,256}$/.test(id);
     if (cmd === '/exit' || cmd === '/q') { finish(); return; }
+    if (cmd === '/compact') {
+      const previous = compact;
+      try {
+        const fitted = prepareContext({provider:state.provider,model:state.model,history,force:true});
+        if (fitted.summary) {
+          compact = {...fitted.summary,manual:true};
+          if (session?.meta) persist(history,session.meta.pending);
+        }
+        say('system',budgetLine(fitted));
+      } catch { compact = previous; say('error','Compaction failed. Original history retained.'); }
+      return;
+    }
     if (cmd === '/help' || cmd === '/h') { say('system', HELP); return; }
     if (cmd === '/status' || cmd === '/s') {
       say('system', [
@@ -685,7 +712,7 @@ export async function runInterface({
     if (cmd === '/clear') {
       try { session?.save([], {mode:workMode}); } catch { say('error','Clear failed. Reload with /resume'); return; }
       savedPlan = null;
-      state.messages = []; history = []; state.turns = 0; state.files.clear();
+      state.messages = []; history = []; compact = null; state.turns = 0; state.files.clear();
 
       refreshSavedSessions();
       say('system', 'History cleared'); return;
@@ -761,7 +788,7 @@ export async function runInterface({
     if (cmd === '/provider') {
       const [p, m] = restParts;
       if (!Object.hasOwn(providerCatalog, p) || !modelOk(m ?? '')) { say('error', 'Invalid provider or model'); return; }
-      state.provider = p; state.model = m; history = []; state.turns = 0;
+      state.provider = p; state.model = m; history = []; compact = null; state.turns = 0;
       void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {});
       say('system', `Provider changed to ${p}/${m}; history cleared`); return;
     }
