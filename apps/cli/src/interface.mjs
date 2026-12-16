@@ -93,6 +93,7 @@ const HELP = [
   '/models          pick a model (type to filter, arrows + Enter)',
   '/model ID        switch model',
   '/provider N ID   switch provider and model',
+  '/connect [NAME]  choose a provider or replace its key and list models',
   '/providers       list providers',
   '/login PROVIDER  store an API key (masked input)',
   '/code TASK       run the coding agent on the workspace (diff approval in-interface)',
@@ -109,6 +110,7 @@ const PALETTE = [
   { label: '/model …', hint: 'switch model by id', run: 'prefill:/model ' },
   { label: '/login nvidia', hint: 'store API key (masked)', run: 'prefill:/login nvidia' },
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
+  { label: '/connect', hint: 'connect a provider', run: 'submit:/connect' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
   { label: '/sidebar', hint: 'toggle session sidebar (ctrl+b)', run: 'submit:/sidebar' },
@@ -256,7 +258,7 @@ export async function runInterface({
   function dialogLines(width, bodyRows) {
     const isPalette = state.mode === 'palette';
     const isSessions = state.mode === 'picker' && state.pickerType === 'session';
-    const isProvider = state.mode === 'picker' && state.pickerType === 'provider';
+    const isProvider = state.mode === 'picker' && ['provider', 'connect'].includes(state.pickerType);
     const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : 'Select model';
     const items = filteredPicker();
     const boxW = Math.min(width - 2, 64);
@@ -532,12 +534,18 @@ export async function runInterface({
     })();
   };
   const startConnect = p => {
-    state.provider = p; state.model = null; state.connectionValidated = false; state.connecting = true;
+    state.provider = p; state.model = null; state.inferenceOk = false; state.connectionValidated = false; state.connecting = true;
     if (!providerCatalog[p].credential) { state.connecting = false; say('system', `${p} is local — no key required`); void submit('/models'); return; }
     say('system', `Connecting to ${p}: enter the API key (masked). A new key replaces the stored one — no PowerShell needed.`);
     state.mode = 'secret'; state.secretProvider = p; state.input = ''; state.cursor = 0;
     state.status = `Connect ${p} — enter API key (masked)`;
     render();
+  };
+  const showModels = result => {
+    state.picker = result.models.slice(0, 100); state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
+    state.pickerIdx = Math.max(0, state.picker.indexOf(state.model));
+    state.mode = 'picker';
+    if (!state.picker.length) say('error', 'No models returned');
   };
   const validateConnection = async p => {
     state.busy = true; state.status = `Testing connection to ${p}…`; render();
@@ -547,7 +555,7 @@ export async function runInterface({
       state.connectionValidated = true;
       say('system', `Connection validated for ${p} — key registered, ${count} model${count === 1 ? '' : 's'} available.`);
       state.busy = false; state.status = 'Ready';
-      await submit('/models');
+      showModels(result);
     } catch (e) {
       state.busy = false; state.status = 'Ready'; state.connectionValidated = false;
       say('error', `Connection test failed: ${clear(e?.message ?? 'unknown error')}` + '\n' + `Check the key and run /connect ${p} to replace it.`);
@@ -604,10 +612,7 @@ export async function runInterface({
       const controller = new AbortController(); state.active = controller;
       try {
         const result = await discover(state.provider, { signal: controller.signal });
-        state.picker = result.models.slice(0, 100); state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
-        state.pickerIdx = Math.max(0, state.picker.indexOf(state.model));
-        state.mode = 'picker';
-        if (!state.picker.length) say('error', 'No models returned');
+        showModels(result);
       } catch (e) {
         const why = clear(e?.message ?? 'Model discovery failed');
         // No credential yet: discovery cannot run, but the verified model
@@ -685,7 +690,7 @@ export async function runInterface({
     const wasPalette = state.mode === 'palette';
     const wasSession = state.mode === 'picker' && state.pickerType === 'session';
     const wasProvider = state.mode === 'picker' && state.pickerType === 'provider';
-    const wasPicker = state.mode === 'picker';
+    const wasConnect = state.mode === 'picker' && state.pickerType === 'connect';
     const sessionEntries = state.pickerEntries;
     state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
     if (!chosen) { render(); return; }
@@ -693,7 +698,7 @@ export async function runInterface({
       afterProviderChosen(chosen);
       render(); return;
     }
-    if (wasPicker && state.pickerType === 'connect') {
+    if (wasConnect) {
       startConnect(chosen);
       render(); return;
     }
@@ -777,7 +782,7 @@ export async function runInterface({
           i += 3; render(); continue;
         }
         if (inDialog) { state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = ''; state.status = 'Ready'; }
-        else if (state.mode === 'secret') { state.mode = 'input'; state.input = ''; state.cursor = 0; state.status = 'Ready'; say('system', 'Login cancelled'); }
+        else if (state.mode === 'secret') { state.connecting = false; state.mode = 'input'; state.input = ''; state.cursor = 0; state.status = 'Ready'; say('system', 'Login cancelled'); }
         else if (state.mode === 'approve' && state.pendingApprove) settleApproval(false);
         else if (state.busy) state.active?.abort();
         i += 1; render(); continue;
@@ -794,7 +799,7 @@ export async function runInterface({
         if (state.mode === 'approve' && state.pendingApprove) { settleApproval(false); say('system', 'Edit refused'); }
         else if (state.busy) { state.active?.abort(); say('system', 'Cancelling…'); }
         else if (state.mode === 'picker' || state.mode === 'palette') { state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = ''; }
-        else if (state.mode === 'secret') { state.mode = 'input'; state.input = ''; state.cursor = 0; }
+        else if (state.mode === 'secret') { state.connecting = false; state.mode = 'input'; state.input = ''; state.cursor = 0; }
         else if (state.input) { state.input = ''; state.cursor = 0; }
         else { finish(); return; }
         i++; render(); continue;
@@ -824,7 +829,7 @@ export async function runInterface({
             Promise.resolve()
               .then(() => storeSecret(provider, secret))
               .then(() => {
-                if (state.connecting) { state.connecting = false; void validateConnection(provider); }
+                if (state.connecting) { state.connecting = false; return validateConnection(provider); }
                 else { say('system', `Credential stored for ${provider} in the native vault`); if (!state.model) openModelPicker(); }
               })
               .catch(() => say('error', `Could not store the credential in the native vault. Use ${credentialName(provider)} in your environment or retry /login ${provider}.`))
