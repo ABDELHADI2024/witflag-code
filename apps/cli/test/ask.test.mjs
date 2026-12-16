@@ -23,3 +23,28 @@ test('missing key blocks transport',async()=>{await assert.rejects(ask({provider
 test('unsupported provider rejected',async()=>{await assert.rejects(ask({provider:'unknown',model:'test',prompt:'hi'}),/Unsupported/);});
 test('aborted request blocks transport',async()=>{await assert.rejects(ask({provider:'openai',model:'test',prompt:'hi',signal:AbortSignal.abort(),env:{OPENAI_API_KEY:'test'},transport:()=>assert.fail('network')}));});
 test('incomplete stream rejected',async()=>{await assert.rejects(ask({provider:'openai',model:'test',prompt:'hi',signal:new AbortController().signal,env:{OPENAI_API_KEY:'test'},transport:async()=>new Response('data: {}\n\n',{headers:{'content-type':'text/event-stream'}})}),/Incomplete/);});
+
+test('NVIDIA Bolt chat requests one JSON completion and returns text and usage', async () => {
+  const model = 'nvidia/nemotron-3.5-bolt-e4b';
+  let output = '';
+  let calls = 0;
+  const usage = await ask({
+    provider: 'nvidia', model, prompt: 'Bonjour',
+    signal: new AbortController().signal, env: { NVIDIA_API_KEY: 'test-key' },
+    onText: text => { output += text; },
+    transport: async (url, init) => {
+      calls++;
+      assert.equal(new Headers(init.headers).get('accept'), 'application/json');
+      assert.deepEqual(JSON.parse(init.body), {
+        model, stream: false, messages: [{ role: 'user', content: 'Bonjour' }]
+      });
+      return Response.json({
+        choices: [{ message: { content: 'Salut' } }],
+        usage: { prompt_tokens: 2, completion_tokens: 1 }
+      });
+    }
+  });
+  assert.equal(calls, 1);
+  assert.equal(output, 'Salut');
+  assert.deepEqual(usage, { inputTokens: 2, outputTokens: 1 });
+});
