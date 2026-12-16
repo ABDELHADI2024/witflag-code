@@ -40,6 +40,7 @@ test('home, palette, diff and message view stay distinct after integrating #7 an
     agent: async opts => {
       const ok = await opts.approveEdit({ path: 'calc.mjs', before: 'return a - b;', after: 'return a + b;' });
       if (ok) writeFileSync(calcPath, 'return a + b;');
+      if (ok) opts.onActivity({phase:'write-confirmed', path:'calc.mjs'});
       opts.onText(ok ? 'APPLIED' : 'REFUSED');
       return { status: ok ? 'applied' : 'denied' };
     },
