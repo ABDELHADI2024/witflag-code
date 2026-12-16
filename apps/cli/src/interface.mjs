@@ -133,6 +133,7 @@ const SIDEBAR_WIDTH = 26;
 
 export async function runInterface({
   provider, model, workspace, allowRead = false, allowWrite = false,
+  allowTerminal = false, allowBrowser = false, mcpProfile,
   session, listSessions: listSessionsHook, loadSession: loadSessionHook,
   input = process.stdin, output = process.stdout,
   request = ask, discover = listModels, agent = inspectAgent,
@@ -258,14 +259,16 @@ export async function runInterface({
   function diffPanelLines(width, bodyRows) {
     const panel = state.diffPanel;
     if (!panel) return [];
-    const lines = [paintHex(`Diff · ${terminalText(panel.path)}`, THEME.primary)];
+    const title = panel.tool ? panel.path : 'Diff · ' + panel.path;
+    const lines = [paintHex(terminalText(title), THEME.primary)];
+    const rows = panel.tool ? panel.lines.flatMap(line => wrapText(terminalText(line), width)) : panel.lines;
     const view = Math.max(1, bodyRows - 2);
-    const maxScroll = Math.max(0, panel.lines.length - view);
+    const maxScroll = Math.max(0, rows.length - view);
     panel.scroll = Math.min(Math.max(0, panel.scroll), maxScroll);
-    for (const l of panel.lines.slice(panel.scroll, panel.scroll + view)) {
+    for (const l of rows.slice(panel.scroll, panel.scroll + view)) {
       lines.push(paintHex(truncateVisible(terminalText(l), Math.max(1, width)), l.startsWith('+') ? THEME.success : l.startsWith('-') ? THEME.error : THEME.warning));
     }
-    if (panel.lines.length > view) lines.push(paintHex(`↑↓ scroll ${panel.scroll + 1}–${Math.min(panel.lines.length, panel.scroll + view)}/${panel.lines.length}`, THEME.muted));
+    if (rows.length > view) lines.push(paintHex(`↑↓ scroll ${panel.scroll + 1}–${Math.min(rows.length, panel.scroll + view)}/${rows.length}`, THEME.muted));
     return lines;
   }
 
@@ -334,7 +337,7 @@ export async function runInterface({
     } else if (state.mode === 'approve' && state.diffPanel) {
       area = diffPanelLines(mainCols, bodyRows - 1);
       while (area.length < bodyRows - 1) area.push('');
-      area.push(paintHex('Apply this edit?  [y] approve · [N] refuse · ↑↓ scroll', THEME.primary));
+      area.push(paintHex(state.diffPanel.question + '  [y] approve · [N] refuse · ↑↓ scroll', THEME.primary));
     } else if (isHome) {
       const home = homeLines();
       const topPad = Math.max(0, Math.floor(bodyRows / 3));
@@ -347,7 +350,7 @@ export async function runInterface({
       const lines = messageLines(mainCols);
       area = lines.slice(-bodyRows);
       while (area.length < bodyRows) area.push('');
-      if (state.mode === 'approve') area[bodyRows - 1] = paintHex('Apply this edit?  [y] approve · [N] refuse', THEME.primary);
+      if (state.mode === 'approve') area[bodyRows - 1] = paintHex(state.diffPanel.question + '  [y] approve · [N] refuse', THEME.primary);
     }
     if (sidebarVisible) {
       const side = sidebarLines(SIDEBAR_WIDTH, bodyRows);
@@ -401,6 +404,8 @@ export async function runInterface({
   const finish = () => {
     if (state.quit) return;
     state.quit = true;
+    state.active?.abort();
+    if (state.pendingApprove) settleApproval(false);
     input.removeListener('data', onData);
     input.removeListener('end', finish);
     if (input === process.stdin) input.pause();
@@ -414,8 +419,12 @@ export async function runInterface({
     state.homeDismissed = true;
     const filePath = path ? String(path) : null;
     if (filePath && state.files.get(filePath) !== 'modified') state.files.set(filePath, 'proposed');
-    state.diffPanel = { path: filePath ?? label, lines: String(renderText).split('\n'), scroll: 0 };
-    say('diff', renderText);
+    const tool = !filePath;
+    state.diffPanel = {
+      tool, path: filePath ?? label, question: tool ? label : 'Apply this edit?',
+      lines: String(renderText).split('\n'), scroll: 0
+    };
+    if (!tool) say('diff', renderText);
     state.mode = 'approve';
     state.pendingApprove = { resolve, label, path: filePath };
     state.status = 'Waiting for approval…';
@@ -492,6 +501,16 @@ export async function runInterface({
     state.active = controller;
     // Approval grants permission. Only the executor can confirm a write.
     let applied = 0, refused = 0;
+    const counts = { run_terminal: 0, inspect_page: 0, call_mcp: 0 };
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]);
+    const cancelApproval = () => settleApproval(false);
+    signal.addEventListener('abort', cancelApproval, { once: true });
+    const confirmTool = (question, details) => {
+      signal.throwIfAborted();
+      const preview = JSON.stringify(details, (key, value) =>
+        /password|token|secret|api[_-]?key|authorization/i.test(key) ? '[masked]' : value, 2);
+      return requestApproval(question, 'Result sent to ' + state.provider + '\n' + preview);
+    };
     const decide = async (label, text, path) => {
       const ok = await requestApproval(label, text, path);
       if (!ok) refused++;
@@ -501,9 +520,10 @@ export async function runInterface({
       await agent({
         workspace: state.workspace, provider: state.provider, model: state.model,
         goal: spec.instruction ? spec.instruction + '\n' + goal : goal,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
+        signal,
         request,
         onActivity: e => {
+          if (e?.phase === 'tool-returned' && Object.hasOwn(counts, e.tool)) counts[e.tool]++;
           if (e?.phase === 'write-confirmed') {
             applied++;
             state.files.set(e.path, 'modified');
@@ -517,6 +537,13 @@ export async function runInterface({
           say('assistant', t);
         },
         ...(spec.write ? {
+          approveTerminal: allowTerminal ? ({ executable, args }) =>
+            confirmTool('Run command?', { workspace: state.workspace, executable, args }) : undefined,
+          approveBrowser: allowBrowser ? ({ url }) =>
+            confirmTool('Inspect page?', { url }) : undefined,
+          mcpProfile,
+          approveMcp: mcpProfile ? ({ profile, tool, input }) =>
+            confirmTool('Call MCP tool?', { server: profile.executable, tool, input }) : undefined,
           approveEdit: p => decide('edit', renderDiff(p), p.path),
           approveCreate: p => decide('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`, p.path ?? p.name),
         } : {}),
@@ -532,6 +559,10 @@ export async function runInterface({
     } catch (error) {
       say('error', `${requestFailure(error, controller.signal)}; ${applied} confirmed change(s) before interruption`);
     } finally {
+      signal.removeEventListener('abort', cancelApproval);
+      if (Object.values(counts).some(Boolean)) {
+        say('system', `Tool results: ${counts.run_terminal} command(s), ${counts.inspect_page} page(s), ${counts.call_mcp} MCP call(s)`);
+      }
       if (state.pendingApprove) settleApproval(false);
       state.active = null; state.busy = false; state.status = 'Ready';
       if (state.mode === 'approve') state.mode = 'input';
@@ -855,7 +886,7 @@ export async function runInterface({
         i++; continue;
       }
       if (ch === '\x03') { // Ctrl-C
-        if (state.mode === 'approve' && state.pendingApprove) { settleApproval(false); say('system', 'Edit refused'); }
+        if (state.mode === 'approve' && state.pendingApprove) { settleApproval(false); say('system', 'Action refused'); }
         else if (state.busy) { state.active?.abort(); say('system', 'Cancelling…'); }
         else if (state.mode === 'picker' || state.mode === 'palette') { state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = ''; }
         else if (state.mode === 'secret') { state.mode = 'input'; state.input = ''; state.cursor = 0; }
