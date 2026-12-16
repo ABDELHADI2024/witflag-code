@@ -51,35 +51,26 @@ jobs:
           if not exist "%WITFLAG_SMOKE_PREFIX%\witflag.cmd" exit /b 1
           call witflag.cmd --version || exit /b 1
           call witflag.cmd doctor || exit /b 1
-      - name: Verify first launch and native vault in a Windows pseudoconsole
-        timeout-minutes: 4
+      - name: Verify first launch in a Windows pseudoconsole
+        timeout-minutes: 3
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          NVIDIA_API_KEY: ''
         run: |
           $prefix = Join-Path $env:RUNNER_TEMP 'witflag-smoke-prefix'
           $harness = Join-Path $env:RUNNER_TEMP 'witflag-conpty-harness'
           npm.cmd install --prefix $harness --no-save --ignore-scripts --no-audit --no-fund node-pty@1.1.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/smoke-cli-windows.mjs $prefix $harness
+      - name: Verify Windows DPAPI on the disposable runner
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        shell: pwsh
+        env:
+          WITFLAG_VAULT_TEST: '1'
+          WITFLAG_DISPOSABLE_VAULT: '1'
+        run: |
           $vault = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WitflagCLI'
-          $keyFile = Join-Path $vault 'nvidia.dpapi'
-          if (Test-Path -LiteralPath $keyFile) { throw 'Expected an empty NVIDIA vault on the disposable runner.' }
-          if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.witflag/config.json')) { throw 'Expected a fresh CLI configuration on the disposable runner.' }
-          $witflag = Join-Path $prefix 'witflag.cmd'
-          try {
-            node scripts/smoke-cli-windows.mjs $prefix $harness
-            if ($LASTEXITCODE -ne 0) { throw 'Windows first-launch test failed.' }
-            $status = & $witflag auth status
-            if ($LASTEXITCODE -ne 0) { throw 'Could not read credential status.' }
-            $providers = ConvertFrom-Json -InputObject ($status -join [Environment]::NewLine)
-            $nvidia = $providers | Where-Object { $_.provider -eq 'nvidia' }
-            if (!$nvidia.configured -or $nvidia.source -ne 'vault') { throw 'The installed CLI could not read the test credential from DPAPI.' }
-            & $witflag auth logout nvidia
-            if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $keyFile)) { throw 'The installed CLI could not remove the test credential.' }
-          } finally {
-            if (Test-Path -LiteralPath $keyFile) { Remove-Item -LiteralPath $keyFile }
-          }
+          if (Test-Path -LiteralPath (Join-Path $vault 'gemini.dpapi')) { throw 'Expected an empty test vault.' }
+          node --test apps/cli/test/vault-live.test.mjs
       - name: Record archive checksum and contents
         shell: bash
         run: |
