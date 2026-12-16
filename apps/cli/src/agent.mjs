@@ -35,7 +35,7 @@ async function runAgent({workspace,provider,model,goal,signal,request=ask,onText
  const createSchema={type:'function',function:{name:'create_file',description:'Create a new file after human approval',parameters:{type:'object',properties:{name:{type:'string'},content:{type:'string'}},required:['name','content'],additionalProperties:false}}};
  const terminalSchema={type:'function',function:{name:'run_terminal',description:'Run an absolute executable with arguments after human approval',parameters:{type:'object',properties:{executable:{type:'string'},args:{type:'array',items:{type:'string'}}},required:['executable','args'],additionalProperties:false}}};
  const browserSchema={type:'function',function:{name:'inspect_page',description:'Read a web page after human approval; content is sent to the selected provider',parameters:{type:'object',properties:{url:{type:'string'}},required:['url'],additionalProperties:false}}};
- const mcpSchema={type:'function',function:{name:'call_mcp',description:'Call a tool on the user-configured MCP server after approval',parameters:{type:'object',properties:{tool:{type:'string'},inputJson:{type:'string'}},required:['tool','inputJson'],additionalProperties:false}}};
+ const mcpSchema={type:'function',function:{name:'call_mcp',description:'Call after approval. Use find_mcp when available, pass server.tool and a JSON object string as inputJson',parameters:{type:'object',properties:{tool:{type:'string'},inputJson:{type:'string'}},required:['tool','inputJson'],additionalProperties:false}}};
  const local=await workspaceTools(workspace,{audit}),history=[];
  let prompt=goal,contextIndex;
  if(typeof goal!=='string'||!goal.trim()||Buffer.byteLength(goal)>240000)throw Error('Invalid agent goal');
