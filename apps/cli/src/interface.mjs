@@ -412,10 +412,7 @@ export async function runInterface({
     state.pendingApprove = null;
     state.mode = 'input';
     state.diffPanel = null;
-    if (p.path) {
-      if (approved) state.files.set(p.path, 'modified');
-      else if (state.files.get(p.path) === 'proposed') state.files.delete(p.path);
-    }
+    if (p.path && state.files.get(p.path) === 'proposed') state.files.delete(p.path);
     p.resolve(approved);
   };
 
@@ -470,15 +467,11 @@ export async function runInterface({
     state.busy = true; state.status = 'Agent working…';
     const controller = new AbortController();
     state.active = controller;
-    // Truthful reporting: inspectAgent ends with status 'draft' (its final
-    // turn was a text answer) whether or not edits were applied. The
-    // model's own final text may claim a change happened even after a
-    // refusal, so the interface summary below is based ONLY on the actual
-    // approval outcomes observed here, never on the model's narration.
+    // Approval grants permission. Only the executor can confirm a write.
     let applied = 0, refused = 0;
     const decide = async (label, text, path) => {
       const ok = await requestApproval(label, text, path);
-      if (ok) applied++; else refused++;
+      if (!ok) refused++;
       return ok;
     };
     try {
@@ -486,7 +479,15 @@ export async function runInterface({
         workspace: state.workspace, provider: state.provider, model: state.model, goal,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
         request,
-        onActivity: e => { if (e?.phase && e.phase !== 'thinking') say('system', `[agent] ${clear(JSON.stringify(e))}`); state.status = `Agent · ${e?.phase ?? ''}`; render(); },
+        onActivity: e => {
+          if (e?.phase === 'write-confirmed') {
+            applied++;
+            state.files.set(e.path, 'modified');
+          }
+          if (e?.phase && e.phase !== 'thinking') say('system', `[agent] ${clear(JSON.stringify(e))}`);
+          state.status = `Agent · ${e?.phase ?? ''}`;
+          render();
+        },
         onText: t => say('assistant', t),
         approveEdit: p => decide('edit', renderDiff(p), p.path),
         approveCreate: p => decide('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`, p.path ?? p.name),
@@ -496,7 +497,7 @@ export async function runInterface({
       else if (refused > 0) say('system', `Agent finished: ${refused} change(s) refused — no file was modified by this run.`);
       else say('system', 'Agent finished: no edit was applied in this run.');
     } catch (error) {
-      say('error', `${requestFailure(error, controller.signal)}; no unapproved change was applied`);
+      say('error', `${requestFailure(error, controller.signal)}; ${applied} confirmed change(s) before interruption`);
     } finally {
       if (state.pendingApprove) settleApproval(false);
       state.active = null; state.busy = false; state.status = 'Ready';
