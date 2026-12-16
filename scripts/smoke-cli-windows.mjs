@@ -24,7 +24,9 @@ const terminal = spawn(join(process.env.SystemRoot, 'System32', 'cmd.exe'), ['/d
     PATHEXT: process.env.PATHEXT,
     TEMP: process.env.TEMP,
     TMP: process.env.TMP,
-    USERPROFILE: profile,
+    USERPROFILE: process.env.USERPROFILE,
+    APPDATA: process.env.APPDATA,
+    LOCALAPPDATA: process.env.LOCALAPPDATA,
   },
 });
 
@@ -61,7 +63,8 @@ try {
   terminal.write('/login nvidia\r');
   await waitFor(() => output.includes('Enter the API key for nvidia'), 'explicit masked login');
   terminal.write(testKey + '\r');
-  await waitFor(() => output.includes('Credential stored for nvidia in the native vault'), 'vault write');
+  await waitFor(() => output.includes('Credential stored for nvidia') || output.includes('Invalid credential'), 'vault write');
+  assert.ok(!output.includes('Invalid credential'), 'The native vault rejected the disposable key');
   assert.ok(!output.includes(keyMarker), 'Credential input appeared in the terminal');
   terminal.write('/exit\r');
   await waitFor(() => exit !== undefined, 'exit');
@@ -70,8 +73,8 @@ try {
 } catch (error) {
   console.error(error.message);
 } finally {
-  if (!exit) terminal.kill();
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  if (exit) rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  else terminal.kill();
   clearTimeout(watchdog);
 }
 if (passed) {

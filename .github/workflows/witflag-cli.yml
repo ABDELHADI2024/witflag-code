@@ -65,6 +65,7 @@ jobs:
           $vault = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WitflagCLI'
           $keyFile = Join-Path $vault 'nvidia.dpapi'
           if (Test-Path -LiteralPath $keyFile) { throw 'Expected an empty NVIDIA vault on the disposable runner.' }
+          if (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.witflag/config.json')) { throw 'Expected a fresh CLI configuration on the disposable runner.' }
           $witflag = Join-Path $prefix 'witflag.cmd'
           try {
             node scripts/smoke-cli-windows.mjs $prefix $harness
