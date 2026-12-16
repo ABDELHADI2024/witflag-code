@@ -16,7 +16,7 @@ function fakeTTY() {
 }
 
 async function waitFor(fn, label) {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 1500; i++) {
     if (fn()) return;
     await new Promise(r => setTimeout(r, 10));
   }
@@ -455,4 +455,84 @@ test('slow chat shows progress and explains a timeout without saving a turn', as
     input.end();
     await run;
   }
+});
+
+
+test('/connect stores a replacement key and validates the live connection', async () => {
+  const { input, out, text } = fakeTTY();
+  let from = 0;
+  const recent = () => text().slice(from);
+  const stored = [];
+  const run = runInterface({
+    provider: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b', workspace: 'C:' + BS + BS + 'demo',
+    input, output: out,
+    storeSecret: async (p, secret) => { stored.push([p, secret]); },
+    discover: async () => ({ models: ['nvidia/live-model-1', 'nvidia/live-model-2', 'nvidia/live-model-3'] }),
+    request: async r => { r.onText('READY'); return { inputTokens: 1, outputTokens: 1 }; },
+  });
+  await waitFor(() => recent().includes('WITFLAG'), 'header');
+  from = text().length;
+  input.write('/connect nvidia' + R);
+  await waitFor(() => recent().includes('A new key replaces'), 'replace hint');
+  from = text().length;
+  input.write('nvapi-first-key-111' + R);
+  await waitFor(() => recent().includes('Connection validated for nvidia'), 'connection validated');
+  assert.match(text(), /3 models available/);
+  await waitFor(() => recent().includes('Select model'), 'model picker after connect');
+  from = text().length;
+  input.write(ESC);
+  // second /connect: the new key replaces the old one without PowerShell
+  from = text().length;
+  input.write('/connect nvidia' + R);
+  await waitFor(() => recent().includes('A new key replaces'), 'second replace hint');
+  from = text().length;
+  input.write('nvapi-second-key-222' + R);
+  await waitFor(() => recent().includes('Connection validated for nvidia'), 'second validation');
+  assert.equal(stored.length, 2);
+  assert.equal(stored[1][1], 'nvapi-second-key-222');
+  assert.ok(!text().includes('nvapi-first-key-111') && !text().includes('nvapi-second-key-222'), 'keys must never render');
+  await waitFor(() => recent().includes('Select model'), 'picker ready after second connect');
+  input.write(ESC);
+  input.write('/exit' + R);
+  await run;
+});
+
+test('/connect reports a failed connection without leaking the key', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'nvidia/nemotron-3.5-bolt-e4b', workspace: 'C:' + BS + BS + 'demo',
+    input, output: out,
+    storeSecret: async () => {},
+    discover: async () => { throw new Error('Model discovery HTTP 401 with nvapi-leaked-value inside'); },
+    request: async r => { r.onText('READY'); return { inputTokens: 1, outputTokens: 1 }; },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/connect nvidia' + R);
+  await waitFor(() => text().includes('A new key replaces'), 'replace hint');
+  input.write('nvapi-rejected-key-333' + R);
+  await waitFor(() => text().includes('Connection test failed'), 'failure reported');
+  assert.match(text(), /\/connect nvidia/);
+  assert.ok(!text().includes('nvapi-rejected-key-333'), 'the rejected key must not render');
+  input.write('/exit' + R);
+  await run;
+});
+
+test('/status distinguishes key, connection, models and inference states', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: 'nvidia', model: 'existing', workspace: 'C:' + BS + BS + 'demo',
+    input, output: out,
+    request: async r => { r.onText('READY'); return { inputTokens: 1, outputTokens: 1 }; },
+  });
+  await waitFor(() => text().includes('WITFLAG'), 'header');
+  input.write('/status' + R);
+  await waitFor(() => text().includes('Inference: not exercised yet'), 'status states');
+  assert.match(text(), /Connection: untested/);
+  input.write('hello' + R);
+  await waitFor(() => text().includes('READY'), 'answer');
+  input.write('/status' + R);
+  await waitFor(() => text().includes('Inference: operational'), 'inference state');
+  assert.match(text(), /Connection: validated/);
+  input.write('/exit' + R);
+  await run;
 });

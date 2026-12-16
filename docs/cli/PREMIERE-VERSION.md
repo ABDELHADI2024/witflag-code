@@ -1,6 +1,6 @@
 # Première version testable — guide de démarrage (Windows)
 
-Candidat approuvé `@witflag/cli@0.1.0`, issu de `main` au commit
+Candidat `@witflag/cli@0.1.1`, issu de `main` au commit
 `c378910` (main, recette complète repassée sur ce SHA).
 
 ## 0. Prérequis
@@ -28,7 +28,7 @@ if ($actual -ne $expected) { throw 'Le SHA-256 du paquet ne correspond pas au ca
 Dès que la version est disponible sur le registre npm public, installez-la et lancez l’interface depuis un terminal Windows interactif.
 
 ```powershell
-npm.cmd install -g @witflag/cli
+npm.cmd install -g @witflag/cli@0.1.1
 witflag.cmd --version
 witflag.cmd doctor
 witflag.cmd
