@@ -25,7 +25,7 @@ export function createNvidiaProvider(options:Options):Provider {
   const key=await options.getKey();
   if(!key.trim()||/[\r\n]/.test(key))throw new Error("Invalid credential");
   request.signal.throwIfAborted();
-  const response=await (options.transport??fetch)(NVIDIA_ENDPOINT,{method:"POST",redirect:"error",signal:request.signal,headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model:request.modelId,messages:encodeMessages(request.messages),stream:true,...(request.tools?.length?{tools:request.tools,tool_choice:"auto"}:{})})});
+  const response=await (options.transport??fetch)(NVIDIA_ENDPOINT,{method:"POST",redirect:"error",signal:request.signal,headers:{Accept:"text/event-stream",Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model:request.modelId,messages:encodeMessages(request.messages),stream:true,...(request.tools?.length?{tools:request.tools,tool_choice:"auto"}:{})})});
   if(!response.ok){const failure=await classifyResponse(response);throw failure;}
   if(!response.body||!response.headers.get("content-type")?.includes("text/event-stream"))throw new Error("Expected event stream");
   yield* parseStream(response.body,request.signal);
