@@ -52,6 +52,7 @@ jobs:
           call witflag.cmd --version || exit /b 1
           call witflag.cmd doctor || exit /b 1
       - name: Verify first launch in a Windows pseudoconsole
+        timeout-minutes: 3
         if: runner.os == 'Windows'
         shell: pwsh
         run: |

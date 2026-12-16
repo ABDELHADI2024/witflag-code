@@ -41,18 +41,33 @@ async function waitFor(check, label) {
   }
 }
 
+const watchdog = setTimeout(() => {
+  console.error('Windows pseudoconsole did not finish within 75 seconds.');
+  process.exit(1);
+}, 75_000);
+
+let passed = false;
 try {
   await waitFor(() => output.includes('Select model') && output.includes('nvidia/nemotron'), 'model picker');
   terminal.write('\r');
   await waitFor(() => output.includes('No API key stored for nvidia yet'), 'masked login prompt');
   output = '';
   terminal.write('\x1b');
-  await waitFor(() => output.includes('Ready'), 'return to the prompt');
+  await waitFor(() => output.includes('Login cancelled'), 'return to the prompt');
   terminal.write('/exit\r');
   await waitFor(() => exit !== undefined, 'exit');
   assert.equal(exit.exitCode, 0);
-  console.log('Windows ConPTY: model picker, masked login prompt, and /exit passed.');
+  passed = true;
+} catch (error) {
+  console.error(error.message);
+  console.error(JSON.stringify(output.slice(-1000)));
 } finally {
   if (!exit) terminal.kill();
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  clearTimeout(watchdog);
 }
+if (passed) {
+  console.log('Windows ConPTY: model picker, masked login prompt, and /exit passed.');
+}
+// The native terminal may still hold open a worker after the child exits.
+process.exit(passed ? 0 : 1);
