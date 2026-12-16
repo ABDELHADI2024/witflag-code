@@ -359,3 +359,29 @@ test('a delayed credential check leaves the active provider and draft alone', as
     await run;
   }
 });
+
+test('masked login distinguishes invalid input from a native vault failure', async () => {
+  const { input, out, text } = fakeTTY();
+  const key = 'disposable-key-1234';
+  let attempts = 0;
+  const run = runInterface({
+    provider: 'nvidia', model: 'm1', input, output: out,
+    storeSecret: async () => {
+      attempts++;
+      throw Error('Vault failed for ' + key);
+    },
+    request: async () => { throw Error('unused'); },
+  });
+  try {
+    input.write('/login nvidia\r\r');
+    await waitFor(() => text().includes('Invalid credential'), 'invalid input message');
+    assert.equal(attempts, 0);
+    input.write('/login nvidia\r' + key + '\r');
+    await waitFor(() => text().includes('Could not store the credential in the native vault'), 'vault failure message');
+    assert.equal(attempts, 1);
+    assert.ok(!text().includes(key), 'Neither the credential nor the vault error should be rendered');
+  } finally {
+    input.end();
+    await run;
+  }
+});

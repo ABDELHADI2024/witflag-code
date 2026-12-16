@@ -24,7 +24,7 @@ import { fitContext } from './context-budget.mjs';
 import { listModels } from './models.mjs';
 import { providerCatalog } from './provider-catalog.mjs';
 import { renderDiff } from './diff.mjs';
-import { validCredential, resolveCredential } from './credentials.mjs';
+import { credentialName, validCredential, resolveCredential } from './credentials.mjs';
 import { lazyVault } from './vault.mjs';
 import { terminalText } from './tui-status.mjs';
 
@@ -716,13 +716,20 @@ export async function runInterface({
       }
       if (ch === '\r' || ch === '\n') {
         if (state.mode === 'secret') {
-          const secret = state.input; const p = state.secretProvider;
-          state.input = ''; state.cursor = 0; state.mode = 'input'; state.busy = true; state.status = 'Storing credential…'; render();
-          Promise.resolve()
-            .then(() => { if (!validCredential(secret)) throw Error('Invalid credential'); return storeSecret(p, secret); })
-            .then(() => say('system', `Credential stored for ${p} in the native vault`))
-            .catch(() => say('error', 'Invalid credential — nothing was stored'))
-            .finally(() => { state.busy = false; state.status = 'Ready'; render(); });
+          const secret = state.input;
+          const provider = state.secretProvider;
+          state.input = ''; state.cursor = 0; state.mode = 'input'; state.secretProvider = null;
+          if (!validCredential(secret)) {
+            state.status = 'Ready';
+            say('error', 'Invalid credential — nothing was stored');
+          } else {
+            state.busy = true; state.status = 'Storing credential…'; render();
+            Promise.resolve()
+              .then(() => storeSecret(provider, secret))
+              .then(() => say('system', `Credential stored for ${provider} in the native vault`))
+              .catch(() => say('error', `Could not store the credential in the native vault. Use ${credentialName(provider)} in your environment or retry /login ${provider}.`))
+              .finally(() => { state.busy = false; state.status = 'Ready'; render(); });
+          }
         } else {
           const line = state.input;
           state.input = ''; state.cursor = 0;
