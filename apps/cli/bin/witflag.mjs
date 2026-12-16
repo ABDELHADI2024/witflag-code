@@ -21,13 +21,10 @@ try {
     const config=await loadConfig({workspace:values.workspace ?? interactiveWorkspace,overrides});
     Object.assign(values,config);
     if (wantsInterface) {
-      if (!process.stdin.isTTY || !process.stdout.isTTY || values.session) {
-        values.provider ??= 'nvidia';
-        values.model ??= 'nvidia/nemotron-3-ultra-550b-a55b';
-      }
-      // A bare interactive launch with no saved provider opens the provider
-      // picker in the interface, like other coding agents: choose provider,
-      // enter only the API key, models are then discovered automatically.
+      // No provider/model is ever assumed: a bare interactive launch with
+      // no saved provider opens the provider picker in the interface, like
+      // other coding agents: choose provider, enter only the API key,
+      // models are then discovered automatically.
     }
     if(positionals[0]==='config'){
       if(positionals.length!==2||positionals[1]!=='show')throw Error('Usage: witflag config show');
