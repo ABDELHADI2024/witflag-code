@@ -162,15 +162,15 @@ test('without a key, /models shows verified nvidia candidates instead of failing
   await waitFor(() => text().includes('WITFLAG'), 'header');
   input.write('/models\r');
   await waitFor(() => text().includes('Select model'), 'fallback picker');
-  assert.match(text(), /nemotron-3\.5-bolt-e4b/);
+  assert.match(text(), /nemotron-3-ultra-550b-a55b/);
   assert.match(text(), /Showing verified nvidia candidates/);
-  input.write('\r'); // select highlighted (bolt is first; none matches m1 so idx 0)
-  await waitFor(() => text().includes('Model: nvidia/nemotron-3.5-bolt-e4b'), 'fallback selection');
+  input.write('\r'); // select highlighted (ultra is first; none matches m1 so idx 0)
+  await waitFor(() => text().includes('Model: nvidia/nemotron-3-ultra-550b-a55b'), 'fallback selection');
   input.write('/exit\r');
   await run;
 });
 
-test('discovery failure explains the missing key and points to /login', async () => {
+test('discovery without a key asks for it (masked) for any provider', async () => {
   const { input, out, text } = fakeTTY();
   const run = runInterface({
     provider: 'openai', model: 'm1', input, output: out,
@@ -179,8 +179,10 @@ test('discovery failure explains the missing key and points to /login', async ()
   });
   await waitFor(() => text().includes('WITFLAG'), 'header');
   input.write('/models\r');
-  await waitFor(() => text().includes('/login openai'), 'login tip');
-  assert.match(text(), /Model discovery failed: Set OPENAI_API_KEY/);
+  await waitFor(() => text().includes('Enter API key for openai (masked)'), 'masked key prompt');
+  assert.match(text(), /No API key stored for openai/);
+  input.write('\x1b');
+  await waitFor(() => text().includes('Login cancelled'), 'login cancelled');
   input.write('/exit\r');
   await run;
 });
@@ -513,6 +515,37 @@ test('/connect reports a failed connection without leaking the key', async () =>
   await waitFor(() => text().includes('Connection test failed'), 'failure reported');
   assert.match(text(), /\/connect nvidia/);
   assert.ok(!text().includes('nvapi-rejected-key-333'), 'the rejected key must not render');
+  input.write('/exit' + R);
+  await run;
+});
+
+test('/connect without argument picks any provider, asks its key, then discovers models', async () => {
+  const { input, out, text } = fakeTTY();
+  let from = 0;
+  const recent = () => text().slice(from);
+  const stored = [];
+  const run = runInterface({
+    provider: 'nvidia', model: 'existing', workspace: 'C:' + BS + BS + 'demo',
+    input, output: out,
+    storeSecret: async (p, secret) => { stored.push([p, secret]); },
+    discover: async p => ({ models: p === 'openai' ? ['gpt-test-1', 'gpt-test-2'] : ['other-model'] }),
+    request: async r => { r.onText('READY'); return { inputTokens: 1, outputTokens: 1 }; },
+  });
+  await waitFor(() => recent().includes('WITFLAG'), 'header');
+  from = text().length;
+  input.write('/connect' + R);
+  await waitFor(() => recent().includes('Select provider'), 'connect provider picker');
+  from = text().length;
+  input.write('openai' + R);
+  await waitFor(() => recent().includes('enter API key (masked)'), 'masked key prompt');
+  from = text().length;
+  input.write('sk-openai-test-999' + R);
+  await waitFor(() => recent().includes('Connection validated for openai'), 'connection validated');
+  assert.match(recent(), /2 models available/);
+  await waitFor(() => recent().includes('Select model'), 'model picker after connect');
+  assert.deepEqual(stored, [['openai', 'sk-openai-test-999']]);
+  assert.ok(!text().includes('sk-openai-test-999'), 'key must never render');
+  input.write(ESC);
   input.write('/exit' + R);
   await run;
 });

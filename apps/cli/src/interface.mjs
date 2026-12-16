@@ -95,6 +95,7 @@ const HELP = [
   '/provider N ID   switch provider and model',
   '/providers       list providers',
   '/login PROVIDER  store an API key (masked input)',
+  '/connect [PROVIDER] connect a provider: masked key, live test, then /models',
   '/code TASK       run the coding agent on the workspace (diff approval in-interface)',
   '/sessions        reopen a saved session (same provider/model)',
   '/sidebar         toggle the session sidebar',
@@ -107,7 +108,7 @@ const PALETTE = [
   { label: '/status', hint: 'provider / model / workspace', run: 'submit:/status' },
   { label: '/models', hint: 'select model', run: 'submit:/models' },
   { label: '/model …', hint: 'switch model by id', run: 'prefill:/model ' },
-  { label: '/login nvidia', hint: 'store API key (masked)', run: 'prefill:/login nvidia' },
+  { label: '/connect', hint: 'connect provider + API key', run: 'submit:/connect' },
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
@@ -256,7 +257,7 @@ export async function runInterface({
   function dialogLines(width, bodyRows) {
     const isPalette = state.mode === 'palette';
     const isSessions = state.mode === 'picker' && state.pickerType === 'session';
-    const isProvider = state.mode === 'picker' && state.pickerType === 'provider';
+    const isProvider = state.mode === 'picker' && (state.pickerType === 'provider' || state.pickerType === 'connect');
     const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : 'Select model';
     const items = filteredPicker();
     const boxW = Math.min(width - 2, 64);
@@ -271,7 +272,7 @@ export async function runInterface({
     }
     if (!items.length) lines.push(paintHex('│ ', THEME.border) + paintHex('  no matches', THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     lines.push(paintHex('├─ ' + '─'.repeat(Math.max(0, boxW - 5)) + '┤', THEME.border));
-    const search = state.filter || (isPalette ? 'Type to filter…' : isSessions ? 'Search sessions' : 'Search models');
+    const search = state.filter || (isPalette ? 'Type to filter…' : isSessions ? 'Search sessions' : isProvider ? 'Search providers' : 'Search models');
     lines.push(paintHex('│ ', THEME.border) + paintHex(search, state.filter ? THEME.text : THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     if (isPalette) lines.push(paintHex('│ ', THEME.border) + paintHex('↑↓ navigate · Enter run · Esc close · ctrl+p close', THEME.muted).padEnd(inner) + paintHex(' │', THEME.border));
     lines.push(paintHex('╰─ ' + '─'.repeat(Math.max(0, boxW - 5)) + '╯', THEME.border));
@@ -617,13 +618,18 @@ export async function runInterface({
         // Live-discovery IDs are prefixed (nvidia/…, moonshotai/…); the bare
         // candidate names from packages/nvidia do NOT work against the API.
         const FALLBACK = {
-          nvidia: ['nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'moonshotai/kimi-k3.1-pro', 'minimaxai/minimax-m3.1-flash', 'poolside/laguna-xs-2.1'],
+          nvidia: ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/nemotron-3.5-super-vl-120b-a12b', 'moonshotai/kimi-k3.1-pro', 'minimaxai/minimax-m3.1-flash', 'poolside/laguna-xs-2.1'],
         };
         if (FALLBACK[state.provider] && /credential|API_KEY|vault/i.test(why)) {
           say('system', `Live discovery unavailable (${why}). Showing verified ${state.provider} candidates — run /login ${state.provider} for the full live list.`);
           state.picker = FALLBACK[state.provider]; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
           state.pickerIdx = Math.max(0, state.picker.indexOf(state.model));
           state.mode = 'picker';
+        } else if (providerCatalog[state.provider]?.credential && /credential|API_KEY|vault/i.test(why)) {
+          // Generic agent flow: no key yet -> ask for it (masked); once
+          // stored, validateConnection discovers models automatically.
+          state.connecting = true;
+          openMaskedLogin(state.provider, `No API key stored for ${state.provider} yet — enter it now (masked); models will be discovered automatically right after:`);
         } else {
           say('error', `Model discovery failed: ${why}\nTip: if this profile has no key yet, run /login ${state.provider} first, then /models again.`);
         }
@@ -685,7 +691,7 @@ export async function runInterface({
     const wasPalette = state.mode === 'palette';
     const wasSession = state.mode === 'picker' && state.pickerType === 'session';
     const wasProvider = state.mode === 'picker' && state.pickerType === 'provider';
-    const wasPicker = state.mode === 'picker';
+    const wasConnect = state.mode === 'picker' && state.pickerType === 'connect';
     const sessionEntries = state.pickerEntries;
     state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
     if (!chosen) { render(); return; }
@@ -693,7 +699,7 @@ export async function runInterface({
       afterProviderChosen(chosen);
       render(); return;
     }
-    if (wasPicker && state.pickerType === 'connect') {
+    if (wasConnect) {
       startConnect(chosen);
       render(); return;
     }
@@ -713,8 +719,7 @@ export async function runInterface({
     if (wasPalette) {
       const item = PALETTE.find(p => p.label === chosen);
       if (item?.run.startsWith('prefill:')) {
-        state.input = item.run.slice(8) === '/login nvidia' ? '/login nvidia ' : item.run.slice(8);
-        if (state.input === '/login nvidia ') state.input = '/login nvidia';
+        state.input = item.run.slice(8);
         state.cursor = state.input.length;
       } else if (item?.run.startsWith('submit:')) void submit(item.run.slice(7));
       render(); return;

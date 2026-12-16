@@ -7,6 +7,7 @@ import { chat } from '../src/chat.mjs';
 import { workspaceTools } from '../src/workspace.mjs';
 import { terminalDiagnostic } from '../src/terminal.mjs';
 import { inspectAgent } from '../src/agent.mjs';
+import { ProviderFailure } from '../../../packages/providers/src/availability.ts';
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 try {
   const { values, positionals } = parseArgs({ options: { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' }, provider: { type: 'string' }, model: { type: 'string' }, workspace: { type: 'string' }, 'git-executable': {type:'string'}, 'checkpoint-db': {type:'string'}, checkpoint: {type:'string'}, 'expected-hash': {type:'string'}, 'allow-terminal': {type:'boolean'}, 'allow-write': {type:'boolean'}, 'allow-read': { type: 'boolean' }, 'allow-browser': {type:'boolean'}, 'allow-mcp': {type:'boolean'}, 'mcp-executable': {type:'string'}, 'mcp-args': {type:'string'}, image: {type:'string'}, 'allow-image': {type:'boolean'}, 'rates-file': {type:'string'}, 'quota-db': {type:'string'}, 'quota-id': {type:'string'}, 'reserve-tokens': {type:'string'}, 'audit-db': {type:'string'}, 'usage-db': {type:'string'}, 'usage-scope': {type:'string'}, session: {type:'string'}, 'session-db': {type:'string'}, 'memory-db': {type:'string'}, 'allow-memory': {type:'boolean'}, 'initial-context': {type:'boolean'}, 'mission-db': {type:'string'}, repo: {type:'string'} }, allowPositionals: true });
@@ -20,13 +21,10 @@ try {
     const config=await loadConfig({workspace:values.workspace ?? interactiveWorkspace,overrides});
     Object.assign(values,config);
     if (wantsInterface) {
-      if (!process.stdin.isTTY || !process.stdout.isTTY || values.session) {
-        values.provider ??= 'nvidia';
-        values.model ??= 'nvidia/nemotron-3.5-bolt-e4b';
-      }
-      // A bare interactive launch with no saved provider opens the provider
-      // picker in the interface, like other coding agents: choose provider,
-      // enter only the API key, models are then discovered automatically.
+      // No provider/model is ever assumed: a bare interactive launch with
+      // no saved provider opens the provider picker in the interface, like
+      // other coding agents: choose provider, enter only the API key,
+      // models are then discovered automatically.
     }
     if(positionals[0]==='config'){
       if(positionals.length!==2||positionals[1]!=='show')throw Error('Usage: witflag config show');
@@ -297,7 +295,7 @@ try {
       const usage=await trackedRequest({images,provider: values.provider, model: values.model, prompt: positionals[1], signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]), onText: text => process.stdout.write(text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ''))});
 
       process.stdout.write('\n');
-    } catch { console.error('Provider request failed or cancelled. Check provider, model and API key.'); process.exitCode = controller.signal.aborted ? 130 : 1; }
+    } catch (error) { const detail = error instanceof ProviderFailure && Number.isInteger(error.status) ? ` (HTTP ${error.status}: ${error.kind})` : ''; console.error(`Provider request failed${detail} or cancelled. Check provider, model and API key.`); process.exitCode = controller.signal.aborted ? 130 : 1; }
     finally { process.removeListener('SIGINT', cancel); }
   }
   else throw new Error('Unknown command. Run witflag --help.');

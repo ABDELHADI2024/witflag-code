@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ask } from '../src/ask.mjs';
+import { ProviderFailure } from '../../../packages/providers/src/availability.ts';
 const fixtures = {
  nvidia: ['NVIDIA_API_KEY','integrate.api.nvidia.com',[{choices:[{delta:{content:'hello'}}]},{usage:{prompt_tokens:2,completion_tokens:3}},'[DONE]']],
  openai: ['OPENAI_API_KEY','api.openai.com',[{choices:[{delta:{content:'hello'}}]},{usage:{prompt_tokens:2,completion_tokens:3}},'[DONE]']],
@@ -47,4 +48,39 @@ test('NVIDIA Bolt chat requests one JSON completion and returns text and usage',
   assert.equal(calls, 1);
   assert.equal(output, 'Salut');
   assert.deepEqual(usage, { inputTokens: 2, outputTokens: 1 });
+});
+
+test('transient 503 before any output is retried', async () => {
+  let calls = 0, output = '';
+  const usage = await ask({
+    provider: 'openai', model: 'test-model', prompt: 'hi',
+    signal: new AbortController().signal, env: { OPENAI_API_KEY: 'test-key' },
+    onText: t => { output += t; },
+    transport: async () => {
+      calls++;
+      if (calls < 3) return Response.json({ status: 503, title: 'Service Unavailable', detail: 'no JetStream ack within 5000 ms' }, { status: 503, headers: { 'content-type': 'application/problem+json' } });
+      return new Response('data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: {"choices":[{"delta":{}}],"usage":{"prompt_tokens":2,"completion_tokens":3}}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+    }
+  });
+  assert.equal(calls, 3);
+  assert.equal(output, 'hello');
+  assert.deepEqual(usage, { inputTokens: 2, outputTokens: 3 });
+});
+
+test('persistent 503 exhausts retries and surfaces status', async () => {
+  let calls = 0;
+  await assert.rejects(
+    ask({ provider: 'openai', model: 'test-model', prompt: 'hi', signal: new AbortController().signal, env: { OPENAI_API_KEY: 'test-key' }, transport: async () => { calls++; return Response.json({ status: 503, title: 'Service Unavailable' }, { status: 503, headers: { 'content-type': 'application/problem+json' } }); } }),
+    error => error instanceof ProviderFailure && error.kind === 'unavailable' && error.status === 503
+  );
+  assert.equal(calls, 3);
+});
+
+test('400 rejection is not retried', async () => {
+  let calls = 0;
+  await assert.rejects(
+    ask({ provider: 'openai', model: 'test-model', prompt: 'hi', signal: new AbortController().signal, env: { OPENAI_API_KEY: 'test-key' }, transport: async () => { calls++; return Response.json({ error: { message: 'bad request' } }, { status: 400 }); } }),
+    error => error instanceof ProviderFailure && error.status === 400
+  );
+  assert.equal(calls, 1);
 });
