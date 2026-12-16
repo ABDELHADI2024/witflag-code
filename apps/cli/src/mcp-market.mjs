@@ -7,6 +7,9 @@ import {randomUUID} from 'node:crypto';
 
 export const cards={
  github:['GH','Code','Review pull requests, repositories and issues'],
+ memory:['ME','Local','Store a local knowledge graph shared across your projects'],
+ thinking:['ST','Local','Break a complex task into reasoning steps'],
+ 'context7-local':['C7','Local','Run the Context7 client locally, queries go to Context7'],
  supabase:['SU','Data','Inspect databases and projects in read-only mode'],
  vercel:['VE','Cloud','Check deployments, projects and logs'],
  playwright:['PW','Browser','Test web pages in an isolated browser session'],
@@ -29,20 +32,31 @@ export const cards={
  postman:['PO','Code','Work with API collections and requests']
 };
 
-const version='0.0.87';
 const root=()=>join(homedir(),'.witflag');
-export function playwrightProfile(base=root()){
- const cwd=join(base,'servers','playwright-'+version);
- return {command:process.execPath,cwd,args:[join(cwd,'node_modules','@playwright','mcp','cli.js'),'--isolated'],timeout:30000};
+export const packages={
+ playwright:['@playwright/mcp','0.0.87','cli.js'],
+ memory:['@modelcontextprotocol/server-memory','2.2.3','dist/index.js'],
+ thinking:['@modelcontextprotocol/server-sequential-thinking','2.2.1','dist/index.js'],
+ 'context7-local':['@upstash/context7-mcp','4.9.13','dist/index.js']
+};
+export function localProfile(key,base=root()){
+ const [name,version,entry]=packages[key];
+ const cwd=join(base,'servers',key+'-'+version);
+ const args=[join(cwd,'node_modules',name,entry)];
+ if(key==='playwright')args.push('--isolated');
+ return {key,command:process.execPath,cwd,args,timeout:30000};
 }
+export const playwrightProfile=base=>localProfile('playwright',base);
 export async function installed(profile){
  try{
-  const entry=profile.args[0];
-  const manifest=JSON.parse(await readFile(join(dirname(entry),'package.json'),'utf8'));
-  return manifest.name==='@playwright/mcp'&&manifest.version===version&&(await lstat(entry)).isFile();
+  const [name,version,entry]=packages[profile.key];
+  const dir=join(profile.cwd,'node_modules',name);
+  const manifest=JSON.parse(await readFile(join(dir,'package.json'),'utf8'));
+  return manifest.name===name&&manifest.version===version&&(await lstat(join(dir,entry))).isFile();
  }catch{return false;}
 }
-export async function installPlaywright(profile,signal,run=promisify(execFile)){
+export async function installLocal(profile,signal,run=promisify(execFile)){
+ const [name,version]=packages[profile.key];
  const parent=dirname(profile.cwd);
  await mkdir(parent,{recursive:true,mode:0o700});
  const stage=join(parent,'install-'+randomUUID());
@@ -55,16 +69,20 @@ export async function installPlaywright(profile,signal,run=promisify(execFile)){
    if(process.env[name])env[name]=process.env[name];
   }
   await run(process.execPath,[npm,'install','--prefix',stage,'--ignore-scripts','--no-audit','--no-fund',
-   '--registry=https://registry.npmjs.org/','@playwright/mcp@'+version],{env,cwd:stage,signal,timeout:120000,windowsHide:true});
+   '--registry=https://registry.npmjs.org/',name+'@'+version],{env,cwd:stage,signal,timeout:120000,windowsHide:true});
   signal.throwIfAborted();
-  if(!await installed({args:[join(stage,'node_modules','@playwright','mcp','cli.js')]}))throw Error('Incomplete installation');
-  await rename(stage,profile.cwd);
+  if(!await installed({...profile,cwd:stage}))throw Error('Incomplete installation');
+  // Preserve any interrupted or damaged installation, including user data.
+  let moved=false;
+  const backup=profile.cwd+'.backup-'+randomUUID();
+  try{await rename(profile.cwd,backup);moved=true;}catch(e){if(e.code!=='ENOENT')throw e;}
+  try{await rename(stage,profile.cwd);}catch(e){if(moved)await rename(backup,profile.cwd);throw e;}
  }finally{await rm(stage,{recursive:true,force:true});}
 }
 
 // Save only the exact approved preset destinations. No commands, tokens or registry entries.
-export function preferences(base=root()){
- const path=join(base,'mcp-startup.json');
+export function preferences(base=root(),file='mcp-startup.json'){
+ const path=join(base,file);
  async function read(){
   try{
    const stat=await lstat(path);
@@ -83,4 +101,19 @@ export function preferences(base=root()){
    await rename(temp,path);
   }finally{await rm(temp,{force:true});}
  }};
+}
+
+export async function recommendations(workspace){
+ const hints=new Map();
+ if(!workspace)return hints;
+ const checks=[['.git','github'],['supabase','supabase'],['vercel.json','vercel'],['.vercel','vercel'],
+  ['playwright.config.ts','playwright'],['playwright.config.js','playwright'],['package.json','context7'],
+  ['netlify.toml','netlify'],['wrangler.toml','cloudflare'],['wrangler.jsonc','cloudflare']];
+ for(const [file,key] of checks){
+  try{
+   const stat=await lstat(join(workspace,file));
+   if(stat.isFile()||stat.isDirectory())hints.set(key,file);
+  }catch{}
+ }
+ return hints;
 }
