@@ -108,7 +108,8 @@ const HELP = [
   '/login PROVIDER  store an API key (masked input)',
   '/connect [PROVIDER] connect a provider: masked key, live test, then /models',
   '/code TASK       run the coding agent on the workspace (diff approval in-interface)',
-  '/sessions        reopen a saved session (same provider/model)',
+  '/sessions [text] search saved sessions in this project',
+  '/resume [id]     reopen session without replaying actions',
   '/sidebar         toggle the session sidebar',
   '/clear           clear conversation',
   '/exit            quit (Ctrl-C twice also quits)',
@@ -123,6 +124,7 @@ const PALETTE = [
   ...Object.entries(WORK_MODES).map(([label, mode]) => ({ label, hint: mode.hint, run: 'submit:' + label })),
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
+  { label: '/resume', hint: 'resume a saved session', run: 'submit:/resume' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
   { label: '/sidebar', hint: 'toggle session sidebar (ctrl+b)', run: 'submit:/sidebar' },
   { label: '/clear', hint: 'clear conversation', run: 'submit:/clear' },
@@ -163,9 +165,9 @@ export async function runInterface({
   };
   const providerLabel = () => state.provider ?? 'select a provider';
   let history = [];
-  try { history = session ? session.load() : []; } catch { history = []; }
+  if (session) history = session.load();
   const sessionFixed = Boolean(session);
-  const sessionLabel = sessionFixed ? (session.id ?? 'persistent') : null;
+  let sessionLabel = sessionFixed ? (session.id ?? 'persistent') : null;
   const loadHistoryInto = h => {
     savedPlan = null;
     history = Array.isArray(h) ? h : [];
@@ -176,7 +178,25 @@ export async function runInterface({
       if (history[i + 1]?.role === 'assistant') state.messages.push({ role: 'assistant', text: clear(history[i + 1].content ?? '') });
     }
   };
-  loadHistoryInto(history);
+  function restore(h) {
+    const meta = session?.meta ?? {};
+    loadHistoryInto(h);
+    state.historyNav = []; state.histIdx = -1;
+    state.files = new Map(meta.files ?? []);
+    sessionLabel = session?.id ?? sessionLabel;
+    workMode = Object.hasOwn(WORK_MODES, meta.mode) ? meta.mode : '/chat';
+    savedPlan = meta.plan ?? null;
+    if (h.length || meta.pending) state.homeDismissed = true;
+    if (meta.pending) state.messages.push({role:'system', text:clear('Interrupted ' + meta.pending.mode + ' (not replayed): ' + meta.pending.goal)});
+  }
+  function checkpoint(pending = null) {
+    return { mode:workMode, plan:savedPlan, files:[...state.files].filter(([,v]) => v === 'modified'), pending };
+  }
+  function persist(next, pending = null) {
+    try { session?.save(next, checkpoint(pending)); }
+    catch (e) { say('error', 'Session not saved. Check storage or /resume before continuing.'); throw e; }
+  }
+  restore(history);
   const refreshSavedSessions = () => {
     if (!listSessions) { state.savedSessions = []; return state.savedSessions; }
     try { state.savedSessions = listSessions() ?? []; }
@@ -458,6 +478,7 @@ export async function runInterface({
     updateProgress();
     const progress = setInterval(updateProgress, 1000);
     try {
+      if (session?.meta) persist(history, {mode:'/chat',goal:text});
       const fitted = fitContext({ prompt: text, history, maxBytes: 1048576 });
       const usage = await request({
         provider: state.provider, model: state.model, prompt: text, history: fitted.history,
@@ -467,7 +488,7 @@ export async function runInterface({
       const finalText = msg.text || '(empty response)';
       const next = [...history, { role: 'user', content: text }, { role: 'assistant', content: finalText }].slice(-126);
       while (next.length > 2 && Buffer.byteLength(JSON.stringify(next)) > 2097152) next.splice(0, 2);
-      if (session) session.save(next);
+      persist(next);
       refreshSavedSessions();
       history = next; state.turns = Math.floor(history.length / 2); state.inferenceOk = true; state.connectionValidated = true;
       if (usage) say('system', `Tokens: ${usage.inputTokens} in / ${usage.outputTokens} out`);
@@ -517,22 +538,30 @@ export async function runInterface({
       return ok;
     };
     try {
+      const pending = {mode, goal};
+      if (session?.meta) persist(history, pending);
+      let reply = '';
       await agent({
         workspace: state.workspace, provider: state.provider, model: state.model,
         goal: spec.instruction ? spec.instruction + '\n' + goal : goal,
         signal,
-        request,
+        request: session?.meta && history.length ? opts => {
+          const prior = fitContext({prompt:'',history,maxBytes:65536}).history;
+          return request({...opts,history:[...prior,...opts.history]});
+        } : request,
         onActivity: e => {
           if (e?.phase === 'tool-returned' && Object.hasOwn(counts, e.tool)) counts[e.tool]++;
           if (e?.phase === 'write-confirmed') {
             applied++;
             state.files.set(e.path, 'modified');
+            if (session?.meta) persist(history, pending);
           }
           if (e?.phase && e.phase !== 'thinking') say('system', `[agent] ${clear(JSON.stringify(e))}`);
           state.status = `Agent · ${e?.phase ?? ''}`;
           render();
         },
         onText: t => {
+          reply += t;
           if (mode === '/plan') planText += t;
           say('assistant', t);
         },
@@ -551,6 +580,14 @@ export async function runInterface({
       if (mode === '/plan' && planText.trim() && !controller.signal.aborted) {
         savedPlan = { goal, text: planText, provider: state.provider, model: state.model };
         say('system', 'Plan ready. Use /build --plan to execute with fresh approvals.');
+      }
+      signal.throwIfAborted();
+      if (session?.meta) {
+        const next = [...history, {role:'user',content:goal}, {role:'assistant',content:reply || ('Confirmed file changes: ' + applied)}].slice(-126);
+        while (next.length > 2 && Buffer.byteLength(JSON.stringify(next)) > 2097152) next.splice(0,2);
+        persist(next);
+        history = next; state.turns = next.length / 2;
+        refreshSavedSessions();
       }
       if (!spec.write) return;
       if (applied > 0) say('system', `Agent finished: ${applied} change(s) applied after your approval. (status "draft" only means the agent ended with a text reply — check the file diff to confirm.)`);
@@ -646,9 +683,10 @@ export async function runInterface({
     }
     if (cmd === '/providers') { say('system', Object.keys(providerCatalog).join('\n')); return; }
     if (cmd === '/clear') {
+      try { session?.save([], {mode:workMode}); } catch { say('error','Clear failed. Reload with /resume'); return; }
       savedPlan = null;
       state.messages = []; history = []; state.turns = 0; state.files.clear();
-      if (session) session.save([]);
+
       refreshSavedSessions();
       say('system', 'History cleared'); return;
     }
@@ -656,15 +694,27 @@ export async function runInterface({
       state.sidebarOpen = !state.sidebarOpen;
       say('system', `Sidebar ${state.sidebarOpen ? 'shown' : 'hidden'}`); return;
     }
-    if (cmd === '/sessions') {
+    if (sessionFixed && ['/models','/connect','/provider','/model'].includes(cmd)) {
+      say('error', 'Persistent session uses a fixed provider and model'); return;
+    }
+    if (cmd === '/resume' || cmd === '/sessions') {
       if (!listSessions || !loadSession) {
         say('error', 'No saved-session store in this session (launch with --session and --session-db to reopen sessions)'); return;
       }
       const entries = refreshSavedSessions();
       if (!entries.length) { say('system', 'No saved sessions'); return; }
+      if (cmd === '/resume' && rest) {
+        const entry = entries.find(s => s.id === rest);
+        if (!entry || entry.provider !== state.provider || entry.model !== state.model) {
+          say('error','Session not found for this project and model'); return;
+        }
+        try { restore(loadSession(entry.id)); say('system', 'Session reopened: ' + entry.id); }
+        catch { say('error','Cannot resume session'); }
+        return;
+      }
       state.pickerEntries = entries;
       state.picker = entries.map(s => `${s.id} · ${s.provider}/${s.model}`);
-      state.pickerType = 'session'; state.filter = ''; state.pickerIdx = 0; state.mode = 'picker';
+      state.pickerType = 'session'; state.filter = rest; state.pickerIdx = 0; state.mode = 'picker';
       render(); return;
     }
     if (cmd === '/models') {
@@ -703,9 +753,6 @@ export async function runInterface({
       }
       finally { state.active = null; state.busy = false; state.status = 'Ready'; render(); }
       return;
-    }
-    if (sessionFixed && (cmd === '/model' || cmd === '/provider')) {
-      say('error', 'Persistent session uses a fixed provider and model'); return;
     }
     if (cmd === '/model') {
       if (!modelOk(rest)) { say('error', 'Invalid model'); return; }
@@ -749,7 +796,12 @@ export async function runInterface({
       }
       workMode = cmd;
       say('system', 'Mode: ' + spec.label + ' · ' + spec.hint);
-      if (!rest) return;
+      if (!rest) {
+        if (session?.meta) {
+          try { persist(history, session.meta.pending); } catch { return; }
+        }
+        return;
+      }
       if (!state.model) { say('system', 'Choose a model with /models first'); return; }
       const task = text.slice(cmd.length).trim();
       say('user', task);
@@ -801,7 +853,7 @@ export async function runInterface({
         render(); return;
       }
       try {
-        loadHistoryInto(loadSession(entry.id));
+        restore(loadSession(entry.id));
         say('system', `Session reopened: ${entry.id}`);
       } catch { say('error', `Could not reopen session ${entry.id}`); }
       render(); return;
