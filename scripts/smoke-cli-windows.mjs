@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -6,24 +7,26 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const [prefix, harness] = process.argv.slice(2);
 assert.equal(process.platform, 'win32');
+assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert.ok(prefix && harness, 'Usage: smoke-cli-windows.mjs PREFIX HARNESS_DIR');
 
 const require = createRequire(import.meta.url);
 const { spawn } = require(resolve(harness, 'node_modules', 'node-pty'));
 const profile = mkdtempSync(join(process.env.RUNNER_TEMP, 'witflag-profile-'));
+const windowsEnvironment = [
+  'SystemRoot', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE',
+  'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ProgramData',
+  'ProgramFiles', 'ProgramFiles(x86)', 'PSModulePath',
+];
+const env = Object.fromEntries(windowsEnvironment.flatMap(name =>
+  process.env[name] === undefined ? [] : [[name, process.env[name]]]));
+env.PATH = `${prefix};${process.env.PATH}`;
 const terminal = spawn(join(process.env.SystemRoot, 'System32', 'cmd.exe'), ['/d', '/c', 'witflag.cmd'], {
   cwd: profile,
   cols: 110,
   rows: 30,
   useConpty: true,
-  env: {
-    SystemRoot: process.env.SystemRoot,
-    PATH: `${prefix};${process.env.PATH}`,
-    PATHEXT: process.env.PATHEXT,
-    TEMP: process.env.TEMP,
-    TMP: process.env.TMP,
-    USERPROFILE: profile,
-  },
+  env,
 });
 
 let output = '';
@@ -42,9 +45,9 @@ async function waitFor(check, label) {
 }
 
 const watchdog = setTimeout(() => {
-  console.error('Windows pseudoconsole did not finish within 75 seconds.');
+  console.error('Windows pseudoconsole did not finish within 105 seconds.');
   process.exit(1);
-}, 75_000);
+}, 105_000);
 
 let passed = false;
 try {
@@ -54,20 +57,30 @@ try {
   output = '';
   terminal.write('\x1b');
   await waitFor(() => output.includes('Login cancelled'), 'return to the prompt');
+  terminal.write('/login nvidia\r');
+  await waitFor(() => output.includes('Enter the API key for nvidia'), 'explicit login');
+  const key = 'nvapi-' + randomBytes(6).toString('hex');
+  for (const character of key) {
+    terminal.write(character);
+    await delay(60);
+  }
+  terminal.write('\r');
+  await waitFor(() => output.includes('Credential stored for nvidia') || output.includes('Invalid credential'), 'vault response');
+  assert.ok(!output.includes('Invalid credential'), 'The installed TUI did not store the test value');
+  assert.ok(!output.includes(key), 'The disposable value appeared in the terminal');
   terminal.write('/exit\r');
   await waitFor(() => exit !== undefined, 'exit');
   assert.equal(exit.exitCode, 0);
   passed = true;
 } catch (error) {
   console.error(error.message);
-  console.error(JSON.stringify(output.slice(-1000)));
 } finally {
-  if (!exit) terminal.kill();
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  if (exit) rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  else terminal.kill();
   clearTimeout(watchdog);
 }
 if (passed) {
-  console.log('Windows ConPTY: model picker, masked login prompt, and /exit passed.');
+  console.log('Windows ConPTY: model picker, masked DPAPI login, and /exit passed.');
 }
 // The native terminal may still hold open a worker after the child exits.
 process.exit(passed ? 0 : 1);

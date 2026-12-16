@@ -60,7 +60,18 @@ jobs:
           $harness = Join-Path $env:RUNNER_TEMP 'witflag-conpty-harness'
           npm.cmd install --prefix $harness --no-save --ignore-scripts --no-audit --no-fund node-pty@1.1.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/smoke-cli-windows.mjs $prefix $harness
+          $vault = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'WitflagCLI'
+          $keyFile = Join-Path $vault 'nvidia.dpapi'
+          $configFile = Join-Path $env:USERPROFILE '.witflag/config.json'
+          if ((Test-Path -LiteralPath $keyFile) -or (Test-Path -LiteralPath $configFile)) { throw 'Expected a fresh Windows runner profile.' }
+          try {
+            node scripts/smoke-cli-windows.mjs $prefix $harness
+            if ($LASTEXITCODE -ne 0) { throw 'Windows first-launch test failed.' }
+            if (!(Test-Path -LiteralPath $keyFile)) { throw 'The installed TUI did not create a DPAPI credential file.' }
+          } finally {
+            if (Test-Path -LiteralPath $keyFile) { Remove-Item -LiteralPath $keyFile }
+            if (Test-Path -LiteralPath $configFile) { Remove-Item -LiteralPath $configFile }
+          }
       - name: Verify Windows DPAPI on the disposable runner
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'
         shell: pwsh
