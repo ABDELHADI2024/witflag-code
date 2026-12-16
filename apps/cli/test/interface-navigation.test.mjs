@@ -32,6 +32,7 @@ function codeAgent(calcPath, counter) {
   return async opts => {
     const ok = await opts.approveEdit({ path: 'calc.mjs', before: BEFORE, after: AFTER });
     if (ok) { counter.writes++; writeFileSync(calcPath, AFTER); }
+    if (ok) opts.onActivity({phase:'write-confirmed', path:'calc.mjs'});
     opts.onText(ok ? 'APPLIED' : 'REFUSED');
     return { status: ok ? 'applied' : 'denied' };
   };
