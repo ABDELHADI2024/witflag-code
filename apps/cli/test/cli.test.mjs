@@ -1,12 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const bin = fileURLToPath(new URL('../bin/witflag.mjs', import.meta.url));
 const run = (...args) => spawnSync(process.execPath, [bin, ...args], { encoding: 'utf8' });
 test('help', () => { const r = run('--help'); assert.equal(r.status, 0); assert.match(r.stdout, /WITFLAG CLI/); });
 test('bare witflag without a TTY prints help mentioning the direct interface', () => { const r = run(); assert.equal(r.status, 0); assert.match(r.stdout, /no command, in a terminal.*open the interface directly/); });
-test('version', () => { const r = run('--version'); assert.equal(r.status, 0); assert.equal(r.stdout.trim(), '0.1.0'); });
+test('version', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const result = run('--version');
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout.trim(), manifest.version);
+});
 test('unknown command fails', () => { assert.equal(run('unknown').status, 2); });
 test('doctor', () => { const r = run('doctor'); assert.equal(r.status, 0); assert.match(r.stdout, /PASS/); });
 test('help lists git restore', () => { const r = run('--help'); assert.equal(r.status, 0); assert.match(r.stdout, /git restore FILE/); });
