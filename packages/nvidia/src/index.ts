@@ -25,8 +25,37 @@ export function createNvidiaProvider(options:Options):Provider {
   const key=await options.getKey();
   if(!key.trim()||/[\r\n]/.test(key))throw new Error("Invalid credential");
   request.signal.throwIfAborted();
-  const response=await (options.transport??fetch)(NVIDIA_ENDPOINT,{method:"POST",redirect:"error",signal:request.signal,headers:{Accept:"text/event-stream",Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model:request.modelId,messages:encodeMessages(request.messages),stream:true,...(request.tools?.length?{tools:request.tools,tool_choice:"auto"}:{})})});
-  if(!response.ok){const failure=await classifyResponse(response);throw failure;}
+  const stream = request.modelId !== "nvidia/nemotron-3.5-bolt-e4b" || Boolean(request.tools?.length);
+  const response = await (options.transport ?? fetch)(NVIDIA_ENDPOINT, {
+    method: "POST",
+    redirect: "error",
+    signal: request.signal,
+    headers: {
+      Accept: stream ? "text/event-stream" : "application/json",
+      Authorization: "Bearer " + key,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: request.modelId,
+      messages: encodeMessages(request.messages),
+      stream,
+      ...(request.tools?.length ? {tools: request.tools, tool_choice: "auto"} : {})
+    })
+  });
+  if (!response.ok) throw await classifyResponse(response);
+  if (!stream) {
+    const result = await response.json();
+    request.signal.throwIfAborted();
+    const text = result?.choices?.[0]?.message?.content;
+    if (typeof text !== "string" || !text.trim()) throw new Error("Missing NVIDIA reply");
+    yield {type: "text", text};
+    const usage = result.usage;
+    if (usage) {
+      yield {type: "usage", inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens};
+    }
+    yield {type: "done"};
+    return;
+  }
   if(!response.body||!response.headers.get("content-type")?.includes("text/event-stream"))throw new Error("Expected event stream");
   yield* parseStream(response.body,request.signal);
  }};
