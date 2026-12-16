@@ -60,6 +60,19 @@ export function prepareContext({provider,model,prompt='',history=[],tools=[],for
     return {history,before,after:before,limit};
   }
   // Retain the goal verbatim. Never replay old tool payloads as instructions.
+  // Legacy databases can contain a first prompt beyond the transport ceiling.
+  // Keep the source untouched and send only the complete suffix in that case.
+  if (Buffer.byteLength(blocks[0][0].content)>262144 && blocks.every(b=>b.length===2)) {
+    let suffix=[];
+    for (let n=blocks.length-1;n>0;n--) {
+      const next=[...blocks[n],...suffix];
+      if (!fits(next)) break;
+      suffix=next;
+    }
+    if (!fits(suffix)) throw Error('Agent context budget exceeded');
+    return {history:suffix,before,after:size(suffix),limit,
+      summary:{through:blocks.length-suffix.length/2,omittedOversizedPrompt:true}};
+  }
   if (blocks.length===1) {
     const reduced=history.map(m=>m.role==='tool'||m.role==='assistant'?{...m,content:clipSingle(m.content)}:m);
     function clipSingle(text){return Array.from(text).slice(0,160).join('')+' [excerpt]';}
