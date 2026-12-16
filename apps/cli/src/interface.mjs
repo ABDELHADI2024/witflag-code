@@ -416,16 +416,27 @@ export async function runInterface({
   };
 
   async function runChat(text) {
-    state.busy = true; state.status = `Thinking · ${state.provider}/${state.model}`;
+    state.busy = true;
+    const started = Date.now();
+    const timeoutSeconds = 120;
+    const deadline = AbortSignal.timeout(timeoutSeconds * 1000);
     const controller = new AbortController();
     state.active = controller;
     const msg = { role: 'assistant', text: '' };
-    state.messages.push(msg); render();
+    state.messages.push(msg);
+    function updateProgress() {
+      const elapsed = Math.floor((Date.now() - started) / 1000);
+      const phase = msg.text ? 'Receiving' : 'Waiting for ' + state.provider;
+      state.status = `${phase} · ${elapsed}s / ${timeoutSeconds}s · Esc to cancel`;
+      render();
+    }
+    updateProgress();
+    const progress = setInterval(updateProgress, 1000);
     try {
       const fitted = fitContext({ prompt: text, history, maxBytes: 1048576 });
       const usage = await request({
         provider: state.provider, model: state.model, prompt: text, history: fitted.history,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
+        signal: AbortSignal.any([controller.signal, deadline]),
         onText: t => { msg.text += clear(t); render(); },
       });
       const finalText = msg.text || '(empty response)';
@@ -437,8 +448,12 @@ export async function runInterface({
       if (usage) say('system', `Tokens: ${usage.inputTokens} in / ${usage.outputTokens} out`);
     } catch (error) {
       state.messages = state.messages.filter(m => m !== msg);
-      say('error', `${requestFailure(error, controller.signal)}; history unchanged`);
+      const reason = deadline.aborted && !controller.signal.aborted
+        ? `No complete response after ${timeoutSeconds}s. Retry or use /models to switch models`
+        : requestFailure(error, controller.signal);
+      say('error', `${reason}; history unchanged`);
     } finally {
+      clearInterval(progress);
       state.active = null; state.busy = false; state.status = 'Ready'; render();
     }
   }
