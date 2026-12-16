@@ -1,3 +1,4 @@
+import {cards,preferences,installed,playwrightProfile,installPlaywright} from './mcp-market.mjs';
 import {readFile,lstat} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
@@ -78,7 +79,7 @@ async function open(profile,signal,timeout){
  }):new StdioClientTransport({command:profile.command,args:profile.args,cwd:profile.cwd,env:profile.env,stderr:'ignore'});
  return connectTransport(transport,signal,timeout);
 }
-export function createHub({connect=open,readProfiles=profiles,request=fetch,authenticate=login}={}){
+export function createHub({connect=open,readProfiles=profiles,request=fetch,authenticate=login,prefs=preferences(),local=playwrightProfile(),install=installPlaywright}={}){
  const live=new Map(), found=new Map(), statuses=new Map();
  const catalog=()=>[...live].flatMap(([id,s])=>s.tools.map(t=>id+'.'+t.name));
  async function disconnect(id){
@@ -88,8 +89,35 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
  async function command(line,{approve,show,signal}){
   const [action,id,...parts]=line.trim().split(/\s+/);
   const configs=await readProfiles();
+  const managed=!Object.hasOwn(configs,'playwright');
   signal.throwIfAborted();
   const custom=Object.keys(configs).filter(n=>idPattern.test(n)&&!Object.hasOwn(presets,n));
+  if(action==='market'){
+   const saved=await prefs.read();
+   const ready=managed&&await installed(local);
+   const names=[...new Set([...Object.keys(cards),...custom,...found.keys(),...live.keys()])];
+   return names.map(key=>{
+    const builtin=Object.hasOwn(presets,key);
+    const service=found.get(key);
+    const pw=key==='playwright'&&managed;
+    const [badge,category,description]=builtin||pw?cards[key]:service?
+      ['EX','Registry',service.name]:['MY','Custom','Your configured MCP server'];
+    const target=builtin?presets[key]:pw?'@playwright/mcp@0.0.87':service?.url??live.get(key)?.target??'User profile';
+    const auto=builtin&&saved[key]==='https://'+presets[key];
+    const status=statuses.get(key)??(pw&&!ready?'install':auto?'startup':'available');
+    const actions=live.has(key)?['tools','off']:['connect'];
+    if(builtin)actions.push('login',auto?'forget':'remember');
+    return {key,badge,category,description,target,status,actions,auto};
+   }).sort((a,b)=>Number(live.has(b.key))-Number(live.has(a.key)));
+  }
+  if(action==='remember'||action==='forget'){
+   if(!Object.hasOwn(presets,id))return 'Startup is available only for built-in HTTPS services';
+   const url='https://'+presets[id];
+   if(action==='remember'&&!await approve('Connect on startup?',url+'\nUse WITFLAG_MCP_'+id.toUpperCase()+'_TOKEN if set. Tool calls still require approval.'))return 'Startup unchanged';
+   signal.throwIfAborted();
+   await prefs.set(id,action==='remember'?url:null);
+   return id+(action==='remember'?' enabled on startup':' removed from startup');
+  }
   if(action==='picker'){
    const names=[...new Set([...Object.keys(presets),...custom,...found.keys(),...live.keys()])];
    return names.flatMap(n=>[
@@ -128,9 +156,10 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
   const key=['connect','login'].includes(action)?id:action;
   if(!idPattern.test(key??''))throw Error('Unknown server');
   const known=Object.hasOwn(presets,key);
-  const p=known?{url:'https://'+presets[key]}:found.get(key)??(custom.includes(key)?configs[key]:null);
+  const pw=key==='playwright'&&managed;
+  const p=pw?local:known?{url:'https://'+presets[key]}:found.get(key)??(custom.includes(key)?configs[key]:null);
   if(!p)throw Error('Unknown profile');
-  const timeout=p.timeout??15000;
+  const timeout=p.timeout??(p.url?45000:15000);
   if(!Number.isInteger(timeout)||timeout<1000||timeout>60000)throw Error('Invalid timeout');
   const profile={};
   if(p.url){
@@ -144,6 +173,12 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
   }
   const ref=known?'WITFLAG_MCP_'+key.toUpperCase()+'_TOKEN':p.tokenEnv;
   if(action==='login'&&!known)throw Error('Use tokenEnv');
+  if(pw&&!await installed(local)){
+   if(!await approve('Install Playwright MCP?', 'npm · @playwright/mcp@0.0.87 from registry.npmjs.org\n'+local.cwd+'\nBrowser binaries are separate.'))return 'Installation refused';
+   signal.throwIfAborted();
+   try{await install(local,signal);}catch{return 'Playwright installation failed. Check npm and network access.';}
+   signal.throwIfAborted();
+  }
   if(!await approve('Connect MCP?',JSON.stringify({server:key,...profile,tokenEnv:ref,oauth:action==='login'},null,2)))return 'Connection refused';
   signal.throwIfAborted();
   const controller=new AbortController();
@@ -171,6 +206,7 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
    await port?.close().catch(()=>{});
    if(!live.has(key))statuses.set(key,'offline');
    if(signal.aborted)return 'Cancelled';
+   if(active.aborted||e.code===-32001||e.name==='TimeoutError')return key+' timed out. Check the network and retry.';
    return key+' unavailable. '+(known?'Try /mcp login '+key+' or set '+ref:'Check the URL, command and credential references.');
   }
  }
@@ -221,5 +257,10 @@ export function createHub({connect=open,readProfiles=profiles,request=fetch,auth
    throw Error('MCP call failed. Check /mcp and verify the result before retrying.');
   }
  }
- return {command,catalog,describe,call,close:()=>Promise.allSettled([...live.keys()].map(disconnect))};
+ async function startup(signal){
+  const saved=await prefs.read();
+  const keys=Object.keys(presets).filter(k=>saved[k]==='https://'+presets[k]);
+  return Promise.allSettled(keys.map(key=>command('connect '+key,{signal,approve:async()=>true})));
+ }
+ return {startup,command,catalog,describe,call,close:()=>Promise.allSettled([...live.keys()].map(disconnect))};
 }

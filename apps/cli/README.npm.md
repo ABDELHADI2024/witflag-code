@@ -26,9 +26,11 @@ Run `witflag --help` for command options. File contents you authorize the CLI to
 
 [Windows guide](https://github.com/ABDELHADI2024/witflag-code/blob/main/docs/cli/PREMIERE-VERSION.md) · [Report an issue](https://github.com/ABDELHADI2024/witflag-code/issues)
 
-## Connect MCP servers
+## MCP Marketplace
 
-Open `/mcp`, type part of a server name, press Enter and check the destination before approving. Choose the login row if the service requires OAuth. Open the displayed link in your browser on the same computer. Some services require a separately issued token or client registration. Built-in token references use `WITFLAG_MCP_GITHUB_TOKEN` and the same uppercase pattern for other presets. Login remains in memory only. Reconnect after restarting.
+Open `/mcp` or `/marketplace`. Filter by name, category or task, then use ↑ and ↓ to choose a service. Tab cycles actions. Enter selects the displayed action. Confirm the destination before connecting. Ctrl+F sends your current search to the public registry. Select **sign in** for OAuth. Open the displayed link in your browser on the same computer. Some services require a separately issued token or client registration. Built-in token references use `WITFLAG_MCP_GITHUB_TOKEN` and the same uppercase pattern for other presets. Login remains in memory only. Select **enable startup** to remember an exact built-in HTTPS destination for future launches. This uses the corresponding environment variable if present. You may need to sign in again. **Disconnect** ends the current connection. **Disable startup** prevents future automatic connections. Registry results and local commands never launch automatically.
+
+Choose Playwright in the marketplace to install the pinned @playwright/mcp 0.0.87 with npm under ~/.witflag/servers. Review the installation and connection separately. A compatible browser must be installed. An existing user profile named playwright takes priority.
 
 - `/mcp search docs` searches the public MCP registry and displays up to ten compatible HTTPS entries per query. Search terms go to the registry. Third-party listings are untrusted. Verify the host independently before connecting.
 - `/mcp list`, `/mcp tools github`, `/mcp off github` show status, list tools or disconnect.
