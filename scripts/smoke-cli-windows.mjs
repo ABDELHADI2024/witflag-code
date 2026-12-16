@@ -70,7 +70,9 @@ try {
   assert.ok(!output.includes(key), 'The disposable value appeared in the terminal');
   // After storing the key the interface discovers models automatically.
   await waitFor(() => output.includes('Select model') || output.includes('Model discovery'), 'automatic model discovery');
-    terminal.write('/exit\r');
+  terminal.write('\x1b');
+  await delay(300);
+  terminal.write('/exit\r');
   await waitFor(() => exit !== undefined, 'exit');
   assert.equal(exit.exitCode, 0);
   passed = true;
