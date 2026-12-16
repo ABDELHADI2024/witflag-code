@@ -163,9 +163,15 @@ try {
     const {inspectGit}=await import('../src/git.mjs');
     console.log(JSON.stringify(await auditedOperation('native.git.'+positionals[1],()=>inspectGit(values.workspace,values['git-executable'],{action:positionals[1]})),null,2));
   }
-  else if(positionals[0]==='sessions'&&positionals[1]==='list'&&positionals.length===2){
+  else if(positionals[0]==='sessions'&&positionals[1]==='import-legacy'&&positionals.length===3){
+    if(!values['session-db']||!values.workspace)throw Error('Explicit workspace and session database required');
+    const {openSessions}=await import('../src/sessions.mjs');
+    const store=openSessions(values['session-db'],values.workspace);
+    try{store.importLegacy(positionals[2]);console.log('Session imported');}finally{store.close();}
+  }
+  else if(positionals[0]==='sessions'&&['list','list-legacy'].includes(positionals[1])&&positionals.length===2){
     if(!values['session-db'])throw Error('Session database required');
-    const {openSessions}=await import('../src/sessions.mjs');const store=openSessions(values['session-db']);try{console.log(JSON.stringify(store.list(),null,2));}finally{store.close();}
+    const {openSessions}=await import('../src/sessions.mjs');const store=openSessions(values['session-db'],positionals[1]==='list-legacy'?undefined:values.workspace??process.cwd());try{console.log(JSON.stringify(store.list(),null,2));}finally{store.close();}
   }
   else if(positionals[0]==='mission'){
     if(!values.workspace||!values['mission-db'])throw Error('Mission requires workspace and mission database');
@@ -291,8 +297,8 @@ try {
     let sessionArg;
     if(values.session){
       const {openSessions}=await import('../src/sessions.mjs');
-      const store=openSessions(values['session-db']);
-      sessionArg={store,session:{id:values.session,list:()=>store.list(),loadById:id=>{const row=store.list().find(s=>s.id===id);if(!row)throw Error('Session not found');return store.load(row.id,row.provider,row.model);},load:()=>store.load(values.session,values.provider,values.model),save:h=>store.save(values.session,values.provider,values.model,h)}};
+      const store=openSessions(values['session-db'],values.workspace??process.cwd());
+      sessionArg={store,session:store.bind(values.session,values.provider,values.model)};
     }
     try{
       const isTui = positionals[0]==='tui' || !positionals.length;

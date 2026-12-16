@@ -742,3 +742,53 @@ test('Build gates browser and MCP independently and refuses both before executio
     assert.deepEqual(responses, ['denied','denied']);
   } finally { input.end(); await run; }
 });
+
+test('restart restores plan, interrupted work and selected save target without replay', async () => {
+  const {openSessions} = await import('../src/sessions.mjs');
+  const {mkdtemp,rm} = await import('node:fs/promises');
+  const {join} = await import('node:path');
+  const {tmpdir} = await import('node:os');
+  const root = await mkdtemp(join(tmpdir(),'wit-resume-'));
+  const path = join(root,'sessions.db');
+  const model = 'nvidia/test';
+  let calls = 0;
+  async function launch(id, exercise) {
+    const store = openSessions(path,root);
+    const session = store.bind(id,'nvidia',model);
+    const {input,out,text} = fakeTTY();
+    const run = runInterface({provider:'nvidia',model,workspace:root,allowRead:true,allowWrite:true,
+      input,output:out,session,agent:async opts=>{
+        calls++;
+        if (calls === 1) { opts.onText('inspect totals'); return; }
+        if (calls === 2) {
+          opts.onActivity({phase:'write-confirmed',path:'a.txt'});
+          throw Error('interrupted');
+        }
+        assert.match(opts.goal,/inspect totals/);
+        opts.onText('done');
+      }});
+    try { await exercise(input,text,session,store); }
+    finally { input.end(); await run; store.close(); }
+  }
+  try {
+    await launch('one',async (input,text,session,store)=>{
+      store.save('two','nvidia',model,[]);
+      input.write('/plan fix\r');
+      await waitFor(()=>text().includes('Plan ready'),'saved plan');
+      input.write('/build work\r');
+      await waitFor(()=>text().includes('before interruption'),'interruption');
+    });
+    await launch('two',async (input,text,session,store)=>{
+      input.write('/resume one\r');
+      await waitFor(()=>text().includes('Interrupted /build'),'resume notice');
+      assert.equal(calls,2);
+      assert.deepEqual(session.meta.files,[['a.txt','modified']]);
+      input.write('/build --plan\r');
+      await waitFor(()=>text().includes('Agent finished'),'explicit build');
+      assert.equal(calls,3);
+      assert.equal(session.meta.pending,null);
+      assert.equal(store.load('one','nvidia',model).length,4);
+      assert.deepEqual(store.load('two','nvidia',model),[]);
+    });
+  } finally { await rm(root,{recursive:true,force:true}); }
+});
