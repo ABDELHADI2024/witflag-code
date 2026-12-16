@@ -592,3 +592,87 @@ test('approval without a completed write never counts as a change', async () => 
     await run;
   }
 });
+
+test('plan and review reject model writes, chat has no tools', async () => {
+  const { input, out, text } = fakeTTY();
+  const seen = [];
+  const run = runInterface({
+    provider: 'nvidia', model: 'm', workspace: '.', allowRead: true, allowWrite: true,
+    input, output: out,
+    request: async r => {
+      seen.push(r);
+      if (r.tools) r.onToolCall({ id:'write', name:'create_file',
+        argumentsJson:'{"name":"denied.txt","content":"blocked"}' });
+      else r.onText('chat reply');
+    }
+  });
+  try {
+    for (const mode of ['plan', 'review']) {
+      const count = seen.length;
+      input.write('/' + mode + ' inspect\r');
+      await waitFor(() => seen.length === count + 1, mode);
+      await new Promise(resolve => setImmediate(resolve));
+      const names = seen.at(-1).tools.map(t => t.function.name);
+      assert.ok(names.includes('read_file'));
+      assert.ok(!names.includes('create_file') && !names.includes('propose_edit'));
+      assert.ok(!text().includes('Apply this edit?'));
+    }
+    input.write('/chat\rhello\r');
+    await waitFor(() => seen.length === 3, 'chat mode');
+    assert.equal(seen.at(-1).prompt, 'hello');
+    assert.equal(seen.at(-1).tools, undefined);
+  } finally {
+    input.end();
+    await run;
+  }
+});
+
+test('plan is handed to build explicitly and clear discards it', async () => {
+  const { input, out, text } = fakeTTY();
+  const calls = [];
+  const run = runInterface({
+    provider:'nvidia', model:'m', workspace:'.', allowRead:true, allowWrite:true,
+    input, output:out, agent:async opts => {
+      calls.push(opts);
+      opts.onText('Step one: inspect totals');
+      return {status:'draft'};
+    }
+  });
+  try {
+    input.write('/plan\rcheck totals\r');
+    await waitFor(() => calls.length === 1, 'plan');
+    assert.equal(calls[0].approveEdit, undefined);
+    input.write('/build --plan\r');
+    await waitFor(() => calls.length === 2, 'build');
+    assert.match(calls[1].goal, /Step one: inspect totals/);
+    assert.equal(typeof calls[1].approveEdit, 'function');
+    input.write('/clear\r/build --plan\r');
+    await waitFor(() => text().includes('No saved plan'), 'cleared');
+    assert.equal(calls.length, 2);
+  } finally {
+    input.end();
+    await run;
+  }
+});
+
+test('palette opens review with read access only and build checks write access', async () => {
+  const { input, out, text } = fakeTTY();
+  const calls = [];
+  const run = runInterface({
+    provider:'nvidia', model:'m', workspace:'.', allowRead:true,
+    input, output:out, agent:async opts => { calls.push(opts); opts.onText('reviewed'); }
+  });
+  try {
+    input.write('\x10/review\r');
+    await waitFor(() => text().includes('Mode: Review'), 'palette');
+    input.write('inspect\r');
+    await waitFor(() => calls.length === 1, 'review');
+    assert.equal(calls[0].approveCreate, undefined);
+    input.write('/build write\r');
+    await waitFor(() => text().includes('--allow-write'), 'write guard');
+    assert.equal(calls.length, 1);
+  } finally {
+    input.end();
+    await run;
+  }
+});
