@@ -129,8 +129,9 @@ export async function runInterface({
 } = {}) {
   const listSessions = listSessionsHook ?? (typeof session?.list === 'function' ? () => session.list() : null);
   const loadSession = loadSessionHook ?? (typeof session?.loadById === 'function' ? id => session.loadById(id) : null);
-  if (!Object.hasOwn(providerCatalog, provider) ||
-      ((model != null || session) && !/^[A-Za-z0-9._:/-]{1,256}$/.test(model ?? '')))
+  if ((provider != null && !Object.hasOwn(providerCatalog, provider)) ||
+      ((model != null || session) && !/^[A-Za-z0-9._:/-]{1,256}$/.test(model ?? '')) ||
+      (provider == null && (model != null || session)))
     throw Error('Valid --provider and --model required');
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
 
@@ -144,6 +145,7 @@ export async function runInterface({
     files: new Map(), // path -> 'proposed' | 'modified' (this session only)
     diffPanel: null, // {path, lines, scroll} while an approval is pending
   };
+  const providerLabel = () => state.provider ?? 'select a provider';
   let history = [];
   try { history = session ? session.load() : []; } catch { history = []; }
   const sessionFixed = Boolean(session);
@@ -254,7 +256,8 @@ export async function runInterface({
   function dialogLines(width, bodyRows) {
     const isPalette = state.mode === 'palette';
     const isSessions = state.mode === 'picker' && state.pickerType === 'session';
-    const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : 'Select model';
+    const isProvider = state.mode === 'picker' && state.pickerType === 'provider';
+    const title = isPalette ? 'Commands' : isSessions ? 'Saved sessions' : isProvider ? 'Select provider' : 'Select model';
     const items = filteredPicker();
     const boxW = Math.min(width - 2, 64);
     const inner = boxW - 4;
@@ -285,7 +288,7 @@ export async function runInterface({
     // OpenCode-style home: centered two-tone wordmark, then context and hints.
     const logoVisible = '█ WITFLAG CODE'.length;
     const logo = paintHex('█', THEME.primary) + ' ' + paintHex('WITFLAG', THEME.primary) + paintHex(' CODE', THEME.muted);
-    const ctx = `${state.provider}/${state.model ?? 'select a model'}` + (state.workspace ? ` · ${shortWorkspace(state.workspace)}` : '');
+    const ctx = `${providerLabel()}/${state.model ?? 'select a model'}` + (state.workspace ? ` · ${shortWorkspace(state.workspace)}` : '');
     const hints = 'ctrl+p commands · /models model · /code task';
     return [
       centerLine(logoVisible, logo),
@@ -299,7 +302,7 @@ export async function runInterface({
     const { rows, cols } = size();
     const bodyRows = Math.max(1, rows - 6);
     const logo = paintHex('WITFLAG', THEME.primary) + paintHex(' CODE', THEME.muted);
-    const header = `${paintHex('█', THEME.primary)} ${logo}  ${paintHex(`${state.provider}/${state.model ?? 'select a model'}`, THEME.secondary)}`
+    const header = `${paintHex('█', THEME.primary)} ${logo}  ${paintHex(`${providerLabel()}/${state.model ?? 'select a model'}`, THEME.secondary)}`
       + (state.workspace ? paint(` · ${terminalText(shortWorkspace(state.workspace))}`, DIM) : '')
       + paint(` · ${sessionFixed ? `session ${terminalText(String(sessionLabel))}` : 'temporary'} · turns ${state.turns}`, DIM);
     const status = paintHex(state.busy ? '◌ ' : '●', state.busy ? THEME.warning : THEME.success) + ' ' + terminalText(state.status);
@@ -351,7 +354,7 @@ export async function runInterface({
       : state.busy
         ? ['esc interrupt']
         : ['ctrl+p commands', 'ctrl+b sidebar', '/models model', '/code task', 'esc cancel'];
-    const footerRightFull = `${state.provider}/${state.model ?? 'select a model'}`;
+    const footerRightFull = `${providerLabel()}/${state.model ?? 'select a model'}`;
     const rightMax = Math.max(10, Math.min(footerRightFull.length, Math.floor(cols / 2)));
     const footerRightText = footerRightFull.length > rightMax
       ? '…' + footerRightFull.slice(-(rightMax - 1)) : footerRightFull;
@@ -486,6 +489,33 @@ export async function runInterface({
     }
   }
 
+  const openModelPicker = () => { void submit('/models'); };
+  const openMaskedLogin = (p, note) => {
+    state.mode = 'secret'; state.secretProvider = p; state.input = ''; state.cursor = 0;
+    state.status = `Enter API key for ${p} (masked)`;
+    say('system', note ?? `Enter the API key for ${p} — input is masked, Enter stores it, Esc cancels`);
+  };
+  const openProviderSetup = () => {
+    // Agent-style onboarding: pick a provider, enter only the API key
+    // (masked), then the model list is discovered automatically.
+    state.picker = Object.keys(providerCatalog); state.pickerEntries = null;
+    state.pickerType = 'provider'; state.filter = ''; state.pickerIdx = 0; state.mode = 'picker';
+    say('system', 'Welcome to Witflag Code. Choose a provider (arrows + Enter, type to filter) — the API key is asked next (masked), then models are discovered automatically.');
+    render();
+  };
+  const afterProviderChosen = p => {
+    state.provider = p; state.model = null; render();
+    say('system', `Provider: ${p}`);
+    if (!providerCatalog[p].credential) { openModelPicker(); return; } // local provider (ollama, lmstudio)
+    void (async () => {
+      let hasKey = false;
+      try { hasKey = await hasCredential(p); } catch { hasKey = false; }
+      if (state.quit || state.provider !== p) return;
+      if (hasKey) { openModelPicker(); return; }
+      if (state.mode !== 'input' || state.input || state.busy) return;
+      openMaskedLogin(p, `No API key stored for ${p} yet — enter it now (masked, Enter stores it, Esc cancels):`);
+    })();
+  };
   async function submit(raw) {
     const text = raw.trim();
     if (!text) return;
@@ -597,9 +627,14 @@ export async function runInterface({
     const chosen = items[state.pickerIdx];
     const wasPalette = state.mode === 'palette';
     const wasSession = state.mode === 'picker' && state.pickerType === 'session';
+    const wasProvider = state.mode === 'picker' && state.pickerType === 'provider';
     const sessionEntries = state.pickerEntries;
     state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
     if (!chosen) { render(); return; }
+    if (wasProvider) {
+      afterProviderChosen(chosen);
+      render(); return;
+    }
     if (wasSession) {
       const entry = (sessionEntries ?? []).find(s => `${s.id} · ${s.provider}/${s.model}` === chosen);
       if (!entry || !loadSession) { say('error', 'Saved session unavailable'); render(); return; }
@@ -726,7 +761,7 @@ export async function runInterface({
             state.busy = true; state.status = 'Storing credential…'; render();
             Promise.resolve()
               .then(() => storeSecret(provider, secret))
-              .then(() => say('system', `Credential stored for ${provider} in the native vault`))
+              .then(() => { say('system', `Credential stored for ${provider} in the native vault`); if (!state.model) openModelPicker(); })
               .catch(() => say('error', `Could not store the credential in the native vault. Use ${credentialName(provider)} in your environment or retry /login ${provider}.`))
               .finally(() => { state.busy = false; state.status = 'Ready'; render(); });
           }
@@ -763,7 +798,8 @@ export async function runInterface({
   process.once('SIGINT', onSigint);
   output.write(ESC + '[?1049h' + ESC + '[?25h');
   render();
-  if (!state.model) void submit('/models');
+  if (!state.provider) openProviderSetup();
+  else if (!state.model) void submit('/models');
   await done;
   process.removeListener('SIGINT', onSigint);
 }

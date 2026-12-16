@@ -385,3 +385,47 @@ test('masked login distinguishes invalid input from a native vault failure', asy
     await run;
   }
 });
+
+
+
+const R = String.fromCharCode(13);
+const ESC = String.fromCharCode(27);
+const BS = String.fromCharCode(92);
+
+test('first launch without a saved provider opens the provider picker', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: undefined, model: undefined, workspace: 'C:' + BS + BS + 'demo',
+    input, output: out,
+    hasCredential: async () => false,
+    storeSecret: async () => {},
+    request: async r => { r.onText('READY'); return { inputTokens: 1, outputTokens: 1 }; },
+  });
+  await waitFor(() => text().includes('Select provider'), 'provider picker');
+  assert.match(text(), /nvidia/);
+  input.write('nv' + R);
+  await waitFor(() => text().includes('Enter API key for nvidia (masked)'), 'masked key prompt');
+  input.write('nvapi-supersecret-42' + R);
+  await waitFor(() => text().includes('Select model'), 'auto model discovery');
+  input.write(ESC);
+  input.write('/exit' + R);
+  await run;
+});
+
+test('choosing a provider with a stored key skips the key prompt and lists models', async () => {
+  const { input, out, text } = fakeTTY();
+  const run = runInterface({
+    provider: undefined, model: undefined, workspace: 'C:' + BS + BS + 'demo',
+    input, output: out,
+    hasCredential: async p => p === 'nvidia',
+    discover: async () => ({ models: ['nvidia/nemotron-live-1', 'nvidia/nemotron-live-2'] }),
+    request: async r => { r.onText('READY'); return { inputTokens: 1, outputTokens: 1 }; },
+  });
+  await waitFor(() => text().includes('Select provider'), 'provider picker');
+  input.write('nvidia' + R); // filter + choose nvidia
+  await waitFor(() => text().includes('nemotron-live-1'), 'live model picker');
+  assert.ok(!text().includes('Enter API key'), 'no key prompt when key already stored');
+  input.write(ESC);
+  input.write('/exit' + R);
+  await run;
+});

@@ -18,7 +18,7 @@ Il contient `witflag-cli-0.1.0.tgz`, son fichier `.sha256` et `archive-contents.
 Dans PowerShell, depuis le dossier extrait, vérifiez le SHA-256 du paquet avant de l’installer.
 
 ```powershell
-$expected = '0115d1f5306e1fb22f757003a570f1f0d00671fa6acde317f51522395ca6dfc1'
+$expected = '72856148801684771f4c4eac6d313220ca12cbcee728d049beb69cf8dc3a660a'
 $actual = (Get-FileHash .\witflag-cli-0.1.0.tgz -Algorithm SHA256).Hash
 if ($actual -ne $expected) { throw 'Le SHA-256 du paquet ne correspond pas au candidat approuvé.' }
 ```
