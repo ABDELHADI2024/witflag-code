@@ -51,6 +51,15 @@ jobs:
           if not exist "%WITFLAG_SMOKE_PREFIX%\witflag.cmd" exit /b 1
           call witflag.cmd --version || exit /b 1
           call witflag.cmd doctor || exit /b 1
+      - name: Verify first launch in a Windows pseudoconsole
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'witflag-smoke-prefix'
+          $harness = Join-Path $env:RUNNER_TEMP 'witflag-conpty-harness'
+          npm.cmd install --prefix $harness --no-save --ignore-scripts --no-audit --no-fund node-pty@1.1.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/smoke-cli-windows.mjs $prefix $harness
       - name: Record archive checksum and contents
         shell: bash
         run: |
