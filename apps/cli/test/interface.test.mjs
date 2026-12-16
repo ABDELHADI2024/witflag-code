@@ -942,3 +942,112 @@ test('Playwright install and execution require separate decisions',async()=>{
  assert.equal(installed,1);
  assert.equal(started,0);
 });
+
+test('V2 favorites persist independently of startup and recommendations only use project markers',async()=>{
+ const {createHub}=await import('../src/mcp-hub.mjs');
+ const {preferences}=await import('../src/mcp-market.mjs');
+ const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const dir=await mkdtemp(join(tmpdir(),'wit-fav-'));
+ const opts={signal:AbortSignal.timeout(5000)};
+ let opens=0;
+ const make=()=>createHub({base:dir,prefs:preferences(dir),readProfiles:async()=>({}),connect:async()=>{opens++;}});
+ try{
+  await writeFile(join(dir,'vercel.json'),'PRIVATE_CONTENT');
+  const first=make();
+  await first.command('star stripe',opts);
+  await first.close();
+  const next=make();
+  await next.startup(opts.signal);
+  const rows=await next.command('market',{...opts,workspace:dir});
+  assert.equal(rows[0].key,'stripe');
+  assert.equal(rows[1].key,'vercel');
+  assert.equal(rows[1].hint,'vercel.json');
+  assert.doesNotMatch(JSON.stringify(rows),/PRIVATE_CONTENT/);
+  assert.equal(opens,0);
+  await next.command('unstar stripe',opts);
+  assert.equal((await next.command('market',opts)).some(c=>c.star||c.hint),false);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('V2 OAuth browser callback checks state, renews once and falls back to sign-in on failure',async()=>{
+ const {login,openBrowser,tokenSession}=await import('../src/mcp-hub.mjs');
+ assert.throws(()=>openBrowser('file:///tmp/bad'));
+ let launched=0,refreshes=0;
+ const session=await login('https://example.org/mcp',()=>{},AbortSignal.timeout(5000),{
+  authorize:async(provider,options)=>{
+   if(options.authorizationCode){
+    assert.equal(options.authorizationCode,'accepted');
+    provider.saveTokens({access_token:'initial',refresh_token:'refresh',expires_in:1});
+    return 'AUTHORIZED';
+   }
+   if(provider.tokens()){
+    refreshes++;
+    provider.saveTokens({access_token:'new',expires_in:3600});
+    return 'AUTHORIZED';
+   }
+   const redirect=new URL('https://example.org/auth');
+   redirect.searchParams.set('callback',provider.redirectUrl);
+   redirect.searchParams.set('state',provider.state());
+   await provider.redirectToAuthorization(redirect);
+   return 'REDIRECT';
+  },
+  browse:async url=>{
+   launched++;
+   const callback=url.searchParams.get('callback');
+   assert.equal((await fetch(callback+'?code=bad&state=wrong')).status,400);
+   assert.equal((await fetch(callback+'?code=accepted&state='+url.searchParams.get('state'))).status,200);
+  }
+ });
+ assert.equal(await session.access(),'initial');
+ await new Promise(resolve=>setTimeout(resolve,1050));
+ assert.deepEqual(await Promise.all([session.access(),session.access()]),['new','new']);
+ assert.deepEqual([launched,refreshes],[1,1]);
+ const failed=tokenSession(async()=>{throw Error('expired');});
+ failed.save({access_token:'old',expires_in:0,refresh_token:'invalid'});
+ await assert.rejects(failed.access(),{code:401});
+});
+
+test('V2 retries one transient HTTPS connection and diagnoses fresh tools without invoking them',async()=>{
+ const {createHub}=await import('../src/mcp-hub.mjs');
+ let attempts=0,lists=0,calls=0;
+ const hub=createHub({readProfiles:async()=>({}),connect:async()=>{
+  if(++attempts===1)throw Object.assign(Error('temporary'),{code:503});
+  return {listTools:async()=>[{name:++lists===1?'first':'second'}],callTool:async()=>{calls++;},close:async()=>{}};
+ }});
+ const opts={signal:AbortSignal.timeout(5000),approve:async()=>true};
+ try{
+  assert.match(await hub.command('github',opts),/connected/);
+  assert.match(await hub.command('check github',opts),/healthy/);
+  assert.deepEqual(hub.catalog(),['github.second']);
+  assert.deepEqual([attempts,calls],[2,0]);
+ }finally{await hub.close();}
+});
+
+test('V2 damaged local package is preserved until its replacement passes validation',async()=>{
+ const {installLocal,localProfile,installed}=await import('../src/mcp-market.mjs');
+ const {mkdtemp,rm,mkdir,writeFile,readFile,readdir}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join,dirname}=await import('node:path');
+ const dir=await mkdtemp(join(tmpdir(),'wit-install-'));
+ const p=localProfile('thinking',dir);
+ const signal=AbortSignal.timeout(10000);
+ try{
+  await mkdir(p.cwd,{recursive:true});
+  await writeFile(join(p.cwd,'old'),'original');
+  await assert.rejects(installLocal(p,signal,async()=>{}),/Incomplete/);
+  assert.equal(await readFile(join(p.cwd,'old'),'utf8'),'original');
+  await installLocal(p,signal,async(exe,args,options)=>{
+   assert.equal(exe,process.execPath);
+   assert.ok(args.includes('--ignore-scripts'));
+   const pkg=join(options.cwd,'node_modules','@modelcontextprotocol','server-sequential-thinking');
+   await mkdir(join(pkg,'dist'),{recursive:true});
+   await writeFile(join(pkg,'package.json'),JSON.stringify({name:'@modelcontextprotocol/server-sequential-thinking',version:'2.2.1'}));
+   await writeFile(join(pkg,'dist','index.js'),'');
+  });
+  assert.equal(await installed(p),true);
+  const backup=(await readdir(dirname(p.cwd))).find(n=>n.includes('.backup-'));
+  assert.equal(await readFile(join(dirname(p.cwd),backup,'old'),'utf8'),'original');
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
