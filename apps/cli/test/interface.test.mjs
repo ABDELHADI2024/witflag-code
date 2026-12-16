@@ -598,6 +598,7 @@ test('plan and review reject model writes, chat has no tools', async () => {
   const seen = [];
   const run = runInterface({
     provider: 'nvidia', model: 'm', workspace: '.', allowRead: true, allowWrite: true,
+    allowTerminal:true, allowBrowser:true, mcpProfile:{executable:process.execPath,args:[]},
     input, output: out,
     request: async r => {
       seen.push(r);
@@ -614,6 +615,7 @@ test('plan and review reject model writes, chat has no tools', async () => {
       await new Promise(resolve => setImmediate(resolve));
       const names = seen.at(-1).tools.map(t => t.function.name);
       assert.ok(names.includes('read_file'));
+      assert.ok(!names.some(name => ['run_terminal','inspect_page','call_mcp'].includes(name)));
       assert.ok(!names.includes('create_file') && !names.includes('propose_edit'));
       assert.ok(!text().includes('Apply this edit?'));
     }
@@ -646,6 +648,7 @@ test('plan is handed to build explicitly and clear discards it', async () => {
     await waitFor(() => calls.length === 2, 'build');
     assert.match(calls[1].goal, /Step one: inspect totals/);
     assert.equal(typeof calls[1].approveEdit, 'function');
+    for (const key of ['approveTerminal','approveBrowser','approveMcp','mcpProfile']) assert.equal(calls[1][key], undefined);
     input.write('/clear\r/build --plan\r');
     await waitFor(() => text().includes('No saved plan'), 'cleared');
     assert.equal(calls.length, 2);
@@ -675,4 +678,67 @@ test('palette opens review with read access only and build checks write access',
     input.end();
     await run;
   }
+});
+
+test('Build runs one approved terminal request and returns its output to the model', async () => {
+  const { input, out, text } = fakeTTY();
+  let turns = 0;
+  let result;
+  const run = runInterface({
+    input, output:out, workspace:'.', provider:'nvidia', model:'m',
+    allowRead:true, allowWrite:true, allowTerminal:true,
+    request: async r => {
+      if (++turns === 1) {
+        r.onToolCall({id:'version', name:'run_terminal',
+          argumentsJson:JSON.stringify({executable:process.execPath, args:['--version']})});
+      } else {
+        result = JSON.parse(r.history.at(-1).content);
+        r.onText('terminal complete');
+      }
+    }
+  });
+  try {
+    input.write('/build version\r');
+    await waitFor(() => text().includes('Run command?') || text().includes('Request failed'), 'terminal decision');
+    assert.match(text(), /Run command\?/);
+    assert.match(text(), /--version/);
+    input.write('y');
+    await waitFor(() => text().includes('terminal complete'), 'tool output');
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.stdout.trim(), process.version);
+    assert.equal(turns, 2);
+    assert.match(text(), /1 command/);
+    assert.doesNotMatch(text(), /change\(s\) applied/);
+  } finally { input.end(); await run; }
+});
+
+test('Build gates browser and MCP independently and refuses both before execution', async () => {
+  const { input, out, text } = fakeTTY();
+  const responses = [];
+  const run = runInterface({
+    input, output:out, workspace:'.', provider:'nvidia', model:'m',
+    allowRead:true, allowWrite:true, allowBrowser:true,
+    mcpProfile:{executable:process.execPath, args:['--token','PRIVATE_VALUE']},
+    request: async r => {
+      if (!r.history.length) {
+        r.onToolCall({id:'browse', name:'inspect_page', argumentsJson:'{"url":"https://example.org/"}'});
+        r.onToolCall({id:'mcp', name:'call_mcp', argumentsJson:JSON.stringify({tool:'search',inputJson:'{"query":"invoice"}'})});
+      } else {
+        responses.push(...r.history.filter(m => m.role === 'tool').map(m => JSON.parse(m.content).status));
+        r.onText('finished');
+      }
+    }
+  });
+  try {
+    input.write('/code inspect\r');
+    await waitFor(() => text().includes('Inspect page?') || text().includes('Request failed'), 'browser decision');
+    assert.match(text(), /Inspect page\?/);
+    input.write('n');
+    await waitFor(() => text().includes('Call MCP tool?'), 'MCP decision');
+    assert.match(text(), /invoice/);
+    assert.doesNotMatch(text(), /PRIVATE_VALUE/);
+    input.write('\x1b');
+    await waitFor(() => responses.length === 2, 'refused calls');
+    assert.deepEqual(responses, ['denied','denied']);
+  } finally { input.end(); await run; }
 });
