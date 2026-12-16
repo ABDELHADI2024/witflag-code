@@ -476,7 +476,7 @@ test('/connect stores a replacement key and validates the live connection', asyn
   await waitFor(() => recent().includes('A new key replaces'), 'replace hint');
   from = text().length;
   input.write('nvapi-first-key-111' + R);
-  await waitFor(() => recent().includes('Connection validated for nvidia'), 'connection validated');
+  await waitFor(() => recent().includes('Catalog loaded for nvidia'), 'connection validated');
   assert.match(text(), /3 models available/);
   await waitFor(() => recent().includes('Select model'), 'model picker after connect');
   from = text().length;
@@ -487,7 +487,7 @@ test('/connect stores a replacement key and validates the live connection', asyn
   await waitFor(() => recent().includes('A new key replaces'), 'second replace hint');
   from = text().length;
   input.write('nvapi-second-key-222' + R);
-  await waitFor(() => recent().includes('Connection validated for nvidia'), 'second validation');
+  await waitFor(() => recent().includes('Catalog loaded for nvidia'), 'second validation');
   assert.equal(stored.length, 2);
   assert.equal(stored[1][1], 'nvapi-second-key-222');
   assert.ok(!text().includes('nvapi-first-key-111') && !text().includes('nvapi-second-key-222'), 'keys must never render');
@@ -527,12 +527,12 @@ test('/status distinguishes key, connection, models and inference states', async
   await waitFor(() => text().includes('WITFLAG'), 'header');
   input.write('/status' + R);
   await waitFor(() => text().includes('Inference: not exercised yet'), 'status states');
-  assert.match(text(), /Connection: untested/);
+  assert.match(text(), /Models listed: unknown/);
   input.write('hello' + R);
   await waitFor(() => text().includes('READY'), 'answer');
   input.write('/status' + R);
   await waitFor(() => text().includes('Inference: operational'), 'inference state');
-  assert.match(text(), /Connection: validated/);
+  assert.match(text(), /Tools: not exercised yet/);
   input.write('/exit' + R);
   await run;
 });
@@ -550,6 +550,10 @@ for (const entry of ['/connect', '\x10/connect']) {
         providers.push(provider);
         return { models: ['nvidia/bolt'] };
       },
+      request: async ({tools, onToolCall, onText}) => {
+        if (tools) onToolCall({ name: 'witflag_probe', argumentsJson: '{}' });
+        else onText('OK');
+      },
       onModelSelected: (provider, model) => selected.push([provider, model]),
     });
     try {
@@ -562,6 +566,7 @@ for (const entry of ['/connect', '\x10/connect']) {
       await waitFor(() => text().includes('Select model'), 'models');
       input.write(R);
       await waitFor(() => selected.length === 1, 'persist selection');
+      await waitFor(() => text().includes('temporary edit verified'), 'tool check');
       assert.deepEqual(selected, [['nvidia', 'nvidia/bolt']]);
       assert.deepEqual(providers, ['nvidia', 'nvidia']);
       assert.doesNotMatch(text(), /test-only-secret/);
@@ -571,3 +576,30 @@ for (const entry of ['/connect', '\x10/connect']) {
     }
   });
 }
+
+test('catalog access does not count as inference when chat rejects credentials', async () => {
+  const { input, out, text } = fakeTTY();
+  let calls = 0;
+  const run = runInterface({
+    provider: 'openai', model: 'existing', input, output: out,
+    storeSecret: async () => {},
+    discover: async () => ({ models: ['bolt'] }),
+    request: async () => { calls++; throw classifyHttp(401); }
+  });
+  try {
+    input.write('/connect nvidia' + R);
+    await waitFor(() => text().includes('Connect nvidia'), 'login');
+    input.write('test-key' + R);
+    await waitFor(() => text().includes('Select model'), 'picker');
+    input.write(R);
+    await waitFor(() => text().includes('HTTP 401'), 'chat failure');
+    input.write('/status' + R);
+    await waitFor(() => text().includes('Tools: not exercised yet'), 'tools skipped');
+    assert.match(text(), /Models listed: 1/);
+    assert.doesNotMatch(text(), /Inference: operational/);
+    assert.equal(calls, 1);
+  } finally {
+    input.end();
+    await run;
+  }
+});
