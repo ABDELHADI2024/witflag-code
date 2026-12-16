@@ -51,8 +51,8 @@ const watchdog = setTimeout(() => {
 
 let passed = false;
 try {
-  await waitFor(() => output.includes('Select model') && output.includes('nvidia/nemotron'), 'model picker');
-  terminal.write('\r');
+  await waitFor(() => output.includes('Select provider'), 'provider picker');
+  terminal.write('nvidia\r');
   await waitFor(() => output.includes('No API key stored for nvidia yet'), 'masked login prompt');
   output = '';
   terminal.write('\x1b');
@@ -68,7 +68,9 @@ try {
   await waitFor(() => output.includes('Credential stored for nvidia') || output.includes('Invalid credential'), 'vault response');
   assert.ok(!output.includes('Invalid credential'), 'The installed TUI did not store the test value');
   assert.ok(!output.includes(key), 'The disposable value appeared in the terminal');
-  terminal.write('/exit\r');
+  // After storing the key the interface discovers models automatically.
+  await waitFor(() => output.includes('Select model') || output.includes('Model discovery'), 'automatic model discovery');
+    terminal.write('/exit\r');
   await waitFor(() => exit !== undefined, 'exit');
   assert.equal(exit.exitCode, 0);
   passed = true;
@@ -80,7 +82,7 @@ try {
   clearTimeout(watchdog);
 }
 if (passed) {
-  console.log('Windows ConPTY: model picker, masked DPAPI login, and /exit passed.');
+  console.log('Windows ConPTY: provider picker, masked DPAPI login, automatic model discovery, and /exit passed.');
 }
 // The native terminal may still hold open a worker after the child exits.
 process.exit(passed ? 0 : 1);
