@@ -160,6 +160,7 @@ export async function runInterface({
     diffPanel: null, // {path, lines, scroll} while an approval is pending
     scrollOffset: null, followBottom: true, dragScroll: null, layout: null, // Lot 39 scroll state
     taskPlan: null, taskLevel: 'medium', taskRunner: null, fileLocks: null, // Lot 07 Task Agent state
+    taskPanelMode: null, taskPanelSelectedIdx: 0, taskPanelExpandedIdx: null, taskPanelScroll: 0, // Lot 42 Task Agent panel
   };
   const doCopy = async text => {
     try {
@@ -322,6 +323,64 @@ export async function runInterface({
     return lines;
   }
 
+  function taskPanelLines(width, bodyRows) {
+    const plan = state.taskPlan;
+    if (!plan) return [paintHex('No task plan — /tasks new <goal>', THEME.error)];
+    const p = planProgress(plan);
+    const lines = [];
+    lines.push(paintHex(`╭─ TASK AGENT · ${plan.level} · ${plan.status}`, THEME.primary));
+    lines.push(paintHex(`│ Goal: ${terminalText(plan.goal)}`, THEME.text));
+    lines.push(paintHex(`│ Progress: ${p.succeeded}/${p.total} succeeded (${p.percent}%)`, p.percent === 100 ? THEME.success : THEME.text));
+    lines.push(paintHex('╰' + '─'.repeat(Math.max(1, width - 2)), THEME.border));
+    lines.push('');
+    // Tasks list with scroll
+    const view = Math.max(1, bodyRows - 12);
+    const total = plan.tasks.length;
+    const maxScroll = Math.max(0, total - view);
+    state.taskPanelScroll = Math.min(Math.max(0, state.taskPanelScroll), maxScroll);
+    const visible = plan.tasks.slice(state.taskPanelScroll, state.taskPanelScroll + view);
+    visible.forEach((t, i) => {
+      const absIdx = state.taskPanelScroll + i;
+      const selected = absIdx === state.taskPanelSelectedIdx;
+      const expanded = state.taskPanelExpandedIdx === absIdx;
+      const mark = { succeeded: '✓', failed: '✗', running: '▶', pending: '○', blocked: '⊘', cancelled: '✕' }[t.state];
+      const stateColor = t.state === 'succeeded' ? THEME.success : t.state === 'failed' ? THEME.error : t.state === 'running' ? THEME.warning : THEME.text;
+      const prefix = selected ? '▶ ' : '  ';
+      const depTxt = t.dependencies.length ? ` · deps: ${t.dependencies.join(',')}` : '';
+      lines.push(paintHex(`${prefix}${mark} [${t.id}] ${terminalText(t.title).slice(0, width - 20)} (${t.agent})${depTxt}`, selected ? THEME.primary : stateColor));
+      if (expanded) {
+        if (t.objective) lines.push(paintHex(`    objective: ${terminalText(t.objective)}`, THEME.muted));
+        if (t.expectedResult) lines.push(paintHex(`    expected: ${terminalText(t.expectedResult)}`, THEME.muted));
+        if (plan.level === 'thinking') {
+          if (t.microTasks?.length) lines.push(paintHex(`    steps: ${t.microTasks.join(' → ')}`, THEME.muted));
+          if (t.files?.length) lines.push(paintHex(`    files: ${t.files.join(', ')}`, THEME.muted));
+          if (t.tools?.length) lines.push(paintHex(`    tools: ${t.tools.join(', ')}`, THEME.muted));
+          if (t.risks?.length) lines.push(paintHex(`    risks: ${t.risks.join('; ')}`, THEME.muted));
+          if (t.validation?.length) lines.push(paintHex(`    validation: ${t.validation.join('; ')}`, THEME.muted));
+        }
+        if (t.error) lines.push(paintHex(`    error: ${terminalText(t.error)}`, THEME.error));
+      }
+    });
+    if (total > view) lines.push(paintHex(`↑↓ scroll ${state.taskPanelScroll + 1}–${Math.min(total, state.taskPanelScroll + view)}/${total}`, THEME.muted));
+    lines.push('');
+    // Action buttons for selected task
+    const sel = plan.tasks[state.taskPanelSelectedIdx];
+    if (sel) {
+      const btns = [];
+      if (sel.state === 'pending') { btns.push('e Edit', 'c Confirm'); }
+      if (sel.state === 'running') { btns.push('p Pause', 'x Cancel'); }
+      if (sel.state === 'paused') { btns.push('r Resume', 'x Cancel'); }
+      if (['failed', 'blocked', 'cancelled'].includes(sel.state)) { btns.push('y Retry', 'x Cancel'); }
+      if (plan.status === 'confirmed' && sel.state === 'pending') btns.push('s Start');
+      lines.push(paintHex(`Selected: [${sel.id}] ${terminalText(sel.title)} · ${sel.state}`, THEME.primary));
+      lines.push(paintHex(`Actions: ${btns.join('  ')}  d details · Esc back`, THEME.muted));
+    } else {
+      lines.push(paintHex('No tasks', THEME.muted));
+    }
+    lines.push(paintHex('┌─ keyboard: ↑↓ select · d details · e edit · c confirm · s start · p pause · r resume · y retry · x cancel · Esc back ─┐', THEME.border));
+    return lines;
+  }
+
   function dialogLines(width, bodyRows) {
     const isPalette = state.mode === 'palette';
     const isSessions = state.mode === 'picker' && state.pickerType === 'session';
@@ -396,6 +455,9 @@ export async function runInterface({
       for (const m of state.messages) for (const l of wrapText(m.text, cols - 2)) area.push(paintHex('│ ' + l, THEME.muted));
       while (area.length < bodyRows) area.push('');
       area = area.slice(-bodyRows);
+    } else if (state.mode === 'tasks-panel') {
+      area = taskPanelLines(cols, bodyRows);
+      while (area.length < bodyRows) area.push('');
     } else {
       const { lines, copyLineAt } = messageLines(mainCols);
       const total = lines.length, view = bodyRows;
@@ -851,6 +913,10 @@ export async function runInterface({
           state.taskRunner = state.taskRunner ?? createTaskRunner(state.taskPlan, async () => '', {});
           state.taskRunner.retry(arg); persist(); showPlan(); return;
         }
+        if (op === 'panel') {
+          if (!state.taskPlan) { say('error', 'No plan — /tasks new <goal> first'); return; }
+          state.mode = 'tasks-panel'; state.taskPanelSelectedIdx = 0; state.taskPanelExpandedIdx = null; render(); return;
+        }
         if (op === 'start') {
           if (!state.model) { say('system', 'Choose a model with /models first'); return; }
           const plan = state.taskPlan;
@@ -966,12 +1032,65 @@ export async function runInterface({
     }
   }
 
+  function toggleTaskDetails() {
+    const plan = state.taskPlan;
+    if (!plan) return;
+    const idx = state.taskPanelSelectedIdx;
+    if (idx < 0 || idx >= plan.tasks.length) return;
+    if (state.taskPanelExpandedIdx === idx) state.taskPanelExpandedIdx = null;
+    else state.taskPanelExpandedIdx = idx;
+  }
+
+  function taskPanelAction(action) {
+    const plan = state.taskPlan;
+    if (!plan) return;
+    const sel = plan.tasks[state.taskPanelSelectedIdx];
+    if (!sel) return;
+    try {
+      if (action === 'edit') {
+        if (sel.state !== 'pending') { say('error', `Task ${sel.id} is ${sel.state} — cannot edit`); return; }
+        say('system', `Use /tasks edit ${sel.id} <new title> to edit this task`);
+        render();
+        return;
+      }
+      if (action === 'confirm') {
+        confirmPlan(plan); persist(); say('system', 'Plan confirmed'); render(); return;
+      }
+      if (action === 'start') {
+        if (plan.status !== 'confirmed' && plan.status !== 'paused') { say('error', 'Confirm the plan before starting'); return; }
+        // Launch the parallel runner via /tasks start logic.
+        void submit('/tasks start'); render(); return;
+      }
+      if (action === 'pause') { state.taskRunner?.pause(); say('system', 'Paused'); render(); return; }
+      if (action === 'resume') { state.taskRunner?.resume(); say('system', 'Resumed'); render(); return; }
+      if (action === 'retry') {
+        if (!['failed', 'blocked', 'cancelled'].includes(sel.state)) { say('error', `Task ${sel.id} is ${sel.state}`); return; }
+        state.taskRunner = state.taskRunner ?? createParallelTaskRunner(plan, async () => ({ status: 'succeeded' }), { maxConcurrent: 3, fileLocks: state.fileLocks ?? new FileLockManager() });
+        state.taskRunner.retry(sel.id); persist(); say('system', `Task ${sel.id} retried`); render(); return;
+      }
+      if (action === 'cancel') { state.taskRunner?.cancel(); say('system', 'Cancelled'); render(); return; }
+    } catch (e) { say('error', clear(e?.message ?? 'Task action failed')); render(); }
+  }
+
   function onData(chunk) {
     if (state.quit) return;
     const s = chunk.toString('utf8');
     let i = 0;
     while (i < s.length) {
       const ch = s[i];
+      // Task Agent panel: keyboard navigation and actions (Lot 42).
+      if (state.mode === 'tasks-panel' && ch >= ' ' && ch <= '~') {
+        const lower = ch.toLowerCase();
+        if (lower === 'e') { taskPanelAction('edit'); i++; render(); continue; }
+        if (lower === 'c') { taskPanelAction('confirm'); i++; render(); continue; }
+        if (lower === 's') { taskPanelAction('start'); i++; render(); continue; }
+        if (lower === 'p') { taskPanelAction('pause'); i++; render(); continue; }
+        if (lower === 'r') { taskPanelAction('resume'); i++; render(); continue; }
+        if (lower === 'y') { taskPanelAction('retry'); i++; render(); continue; }
+        if (lower === 'x') { taskPanelAction('cancel'); i++; render(); continue; }
+        if (lower === 'd') { toggleTaskDetails(); i++; render(); continue; }
+        i++; continue;
+      }
       if (ch === ESC) {
         // SGR mouse reporting (Lot 39/40): wheel, scrollbar drag/track-click, [Copy response] clicks.
         const mouseMatch = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s.slice(i));
@@ -1022,12 +1141,21 @@ export async function runInterface({
           if (state.mode === 'approve' && state.diffPanel) state.diffPanel.scroll = Math.max(0, state.diffPanel.scroll - 1);
           else if (inDialog) state.pickerIdx = Math.max(0, state.pickerIdx - 1);
           else if (state.mode === 'input' && state.historyNav.length) { state.histIdx = Math.max(0, (state.histIdx < 0 ? state.historyNav.length : state.histIdx) - 1); state.input = state.historyNav[state.histIdx]; state.cursor = state.input.length; }
+          else if (state.mode === 'tasks-panel') {
+            state.taskPanelSelectedIdx = Math.max(0, state.taskPanelSelectedIdx - 1);
+            if (state.taskPanelSelectedIdx < state.taskPanelScroll) state.taskPanelScroll = state.taskPanelSelectedIdx;
+          }
           i += 3; render(); continue;
         }
         if (seq === `${ESC}[B`) {
           if (state.mode === 'approve' && state.diffPanel) state.diffPanel.scroll += 1;
           else if (inDialog) state.pickerIdx = Math.min(Math.max(0, filteredPicker().length - 1), state.pickerIdx + 1);
           else if (state.mode === 'input' && state.histIdx >= 0) { state.histIdx++; state.input = state.historyNav[state.histIdx] ?? ''; state.cursor = state.input.length; if (state.histIdx >= state.historyNav.length) state.histIdx = -1; }
+          else if (state.mode === 'tasks-panel') {
+            const view = Math.max(1, (output.rows || 24) - 6 - 12);
+            state.taskPanelSelectedIdx = Math.min((state.taskPlan?.tasks.length ?? 1) - 1, state.taskPanelSelectedIdx + 1);
+            if (state.taskPanelSelectedIdx >= state.taskPanelScroll + view) state.taskPanelScroll = state.taskPanelSelectedIdx - view + 1;
+          }
           i += 3; render(); continue;
         }
         if (state.mode !== 'approve') {
@@ -1041,6 +1169,7 @@ export async function runInterface({
         if (inDialog) { state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = ''; state.status = 'Ready'; }
         else if (state.mode === 'secret') { state.mode = 'input'; state.input = ''; state.cursor = 0; state.status = 'Ready'; say('system', 'Login cancelled'); }
         else if (state.mode === 'approve' && state.pendingApprove) settleApproval(false);
+        else if (state.mode === 'tasks-panel') { state.mode = 'input'; state.status = 'Ready'; render(); }
         else if (state.busy) { state.taskRunner?.cancel(); state.active?.abort(); }
         i += 1; render(); continue;
       }
