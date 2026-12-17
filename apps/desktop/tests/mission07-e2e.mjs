@@ -1,4 +1,4 @@
-﻿// Mission 07 â€” Desktop functional E2E (M07-E04).
+﻿// Mission 07 — Desktop functional E2E (M07-E04).
 // Launches the real Electron app through the shared helper and walks the
 // mandatory scenarios with evidence (screenshots + results.json).
 //
@@ -61,7 +61,7 @@ async function newSession() {
   page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => pageErrors.push(String(e)));
   page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
-  // window.confirm â†’ accept. Electron can emit duplicate dialog events; the
+  // window.confirm → accept. Electron can emit duplicate dialog events; the
   // second accept() then rejects with "No dialog is showing", which must never
   // crash the harness (M07-E03: real failures only).
   page.on("dialog", async (dialog) => {
