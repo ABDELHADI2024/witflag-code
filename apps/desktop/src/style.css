@@ -88,3 +88,5 @@ kbd{background:#20232b;border:1px solid #404653;border-radius:4px;padding:2px 6p
 .task-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .task-error{color:#f87171}
 .task-title{font-weight:600}
+.custom-agents-panel .agent-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #334155}
+.custom-agents-panel .agent-row:last-child{border-bottom:none}

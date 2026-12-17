@@ -68,13 +68,14 @@ export function AgentEditor({ agent, loadModels, onSave, onCancel }: AgentEditor
     >
       <label>
         Provider
-        <select value={provider} onChange={(e) => { setProvider(e.target.value); }}>
+        <select aria-label="Agent provider" value={provider} onChange={(e) => { setProvider(e.target.value); }}>
           {PROVIDERS.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
       </label>
       <label>
         Model
         <input
+          aria-label="Agent model"
           value={model}
           maxLength={256}
           list={models.length ? `agent-models-${agent.id}` : undefined}
@@ -91,7 +92,7 @@ export function AgentEditor({ agent, loadModels, onSave, onCancel }: AgentEditor
       {modelIncompatible && <small role="alert">This model is not offered by the selected provider.</small>}
       <label>
         Budget (micro-USD)
-        <input inputMode="numeric" value={budget} maxLength={12} onChange={(e) => setBudget(e.target.value)} />
+        <input aria-label="Agent budget" inputMode="numeric" value={budget} maxLength={12} onChange={(e) => setBudget(e.target.value)} />
       </label>
       {error && <small role="alert">{error}</small>}
       <div className="agent-editor-actions">

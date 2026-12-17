@@ -14,9 +14,19 @@ const browserSessions=new Map();
 const {TaskPlanRegistry,planProgress,readyTasks}=require("./task-store.cjs");
 const {AgentRegistry}=require("./agent-store.cjs");
 const taskEventListeners=new Set();
-function emitTaskEvent(data){for(const cb of taskEventListeners)cb(data);}
+// Every registry mutation emits an event; persistence rides on the same seam
+// so a plan survives restarts without the handlers knowing about the file.
+function emitTaskEvent(data){for(const cb of taskEventListeners)cb(data);persistTaskPlans();}
 const taskRegistry=new TaskPlanRegistry({emit:emitTaskEvent});
 const runningPlans=new Set();
+const taskPlansPath=path.join(app.getPath("userData"),"witflag-task-plans.json");
+const MAX_PERSISTED_TASK_PLANS=128;
+let taskPersistQueue=Promise.resolve();
+async function writeTaskStore(plans){if(plans.length>MAX_PERSISTED_TASK_PLANS)throw Error("Task store capacity exceeded");const temp=taskPlansPath+".tmp-"+randomUUID();await fs.writeFile(temp,JSON.stringify(plans,null,2),{encoding:"utf8",mode:0o600,flag:"wx"});await fs.chmod(temp,0o600);await fs.rename(temp,taskPlansPath).catch(async e=>{await fs.unlink(temp).catch(()=>{});throw e;});}
+function persistTaskPlans(){const plans=Array.from(taskRegistry.plans.values());taskPersistQueue=taskPersistQueue.then(()=>writeTaskStore(plans)).catch(err=>{console.error("Task persistence failed:",err&&err.message?err.message:err);});return taskPersistQueue;}
+// Hydration: a corrupted store starts empty; plans left "running" by a crash
+// come back as "paused" because the executor cannot resume their state.
+async function initTaskRegistry(){try{const stat=await fs.lstat(taskPlansPath);if(stat.isSymbolicLink()||!stat.isFile()||stat.size>4194304||stat.nlink!==1)return 0;const data=JSON.parse(await fs.readFile(taskPlansPath,"utf8"));if(!Array.isArray(data))return 0;let loaded=0;for(const p of data){try{if(!p||typeof p.id!=="string"||typeof p.goal!=="string"||!Array.isArray(p.tasks))continue;if(p.status==="running")p.status="paused";taskRegistry.plans.set(p.id,p);loaded++;}catch{ }}return loaded;}catch(e){if(e&&e.code!=="ENOENT")console.error("Task store could not be read; starting empty:",e&&e.message?e.message:e);return 0;}}
 // Agent registry (Lot 08/10). Identity, configuration, lifecycle and
 // validation are delegated to AgentRegistry; profiles come from the common
 // engine catalog bundled as agent-catalog.cjs (never duplicated here).
@@ -57,9 +67,10 @@ const isLocalHttp=(url)=>url.protocol==="http:"&&["localhost","localhost.","127.
 const endpointOrigin=(endpoint)=>{const url=new URL(endpoint);if((url.protocol!=="https:"&&!isLocalHttp(url))||url.username||url.password||url.search||url.hash)throw Error("Invalid provider endpoint");return url.origin;};
 const validProviderEndpoint=(endpoint)=>{try{const url=new URL(endpoint);return (url.protocol==="https:"||isLocalHttp(url))&&!url.username&&!url.password&&!url.search&&!url.hash;}catch{return false;}};
 app.whenReady().then(async()=>{
-  // Restore persisted agents before any handler can serve them; a corrupted
-  // store starts empty instead of bricking the app (initAgentRegistry logs).
+  // Restore persisted agents and task plans before any handler can serve
+  // them; a corrupted store starts empty instead of bricking the app.
   await initAgentRegistry();
+  await initTaskRegistry();
   session.defaultSession.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
   session.defaultSession.setPermissionCheckHandler(()=>false);
   session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{
@@ -164,7 +175,10 @@ return {chatId};});
   ipcMain.handle("task:plan-delete",async(e,planId,taskId)=>{trusted(e);const p=taskRegistry.deleteTask(planId,taskId);return {id:p.id,progress:planProgress(p.tasks)};});
   ipcMain.handle("task:plan-reorder",async(e,planId,fromIndex,toIndex)=>{trusted(e);const p=taskRegistry.reorder(planId,fromIndex,toIndex);return {id:p.id,progress:planProgress(p.tasks)};});
   ipcMain.handle("task:plan-regenerate",async(e,planId,newTasks)=>{trusted(e);const p=taskRegistry.regenerate(planId,newTasks);return {id:p.id,progress:planProgress(p.tasks)};});
-  ipcMain.handle("task:plan-save",async(e,planId)=>{trusted(e);const p=taskRegistry.get(planId);if(!p)throw Error("Plan not found");if(!workspace)throw Error("No workspace");return workspace.missionSavePlan({id:p.id,goal:p.goal,level:p.level,status:p.status,tasks:p.tasks,createdAt:p.createdAt});});
+  // Task plans persist in the Desktop task store (userData JSON), not in the
+  // workspace mission store: the Task Plan shape is a Task Agent concept and
+  // does not satisfy the Mission Plan contract (validatePlan).
+  ipcMain.handle("task:plan-save",async(e,planId)=>{trusted(e);const p=taskRegistry.get(planId);if(!p)throw Error("Plan not found");await persistTaskPlans();return {saved:true,id:p.id};});
   ipcMain.on("task:subscribe",(e)=>{trusted(e);taskEventListeners.add(data=>{if(!e.sender.isDestroyed())e.sender.send("task:event",data);});e.sender.send("task:plans",taskRegistry.list());});
   // ---- Agent Management IPC (Lot 08/09/11/12) - state owned by AgentRegistry ----
   ipcMain.handle("agent:create",async(e,agentDef)=>{trusted(e);const a=agentRegistry.create(agentDef);return {id:a.id,state:a.state};});

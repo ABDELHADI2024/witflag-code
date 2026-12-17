@@ -15,6 +15,8 @@ export interface TaskActionsProps {
 export function TaskActions({ task, plan, onEditTitle, onRetry, onDelete }: TaskActionsProps) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(task.title);
+  // Two-step deletion gate (no native window.confirm — see AgentManager).
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const editable = plan.status === "draft" || plan.status === "confirmed";
   const retryable = ["failed", "blocked", "cancelled"].includes(task.state);
   if (!editing) {
@@ -22,7 +24,18 @@ export function TaskActions({ task, plan, onEditTitle, onRetry, onDelete }: Task
       <div className="task-actions">
         {editable ? <button type="button" onClick={() => { setEditing(true); setValue(task.title); }}>Edit</button> : null}
         {retryable ? <button type="button" onClick={() => onRetry(task.id)}>Retry</button> : null}
-        {editable ? <button type="button" className="danger" onClick={() => onDelete(task.id)}>Delete</button> : null}
+        {editable ? (
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              if (confirmingDelete) onDelete(task.id);
+              else setConfirmingDelete(true);
+            }}
+          >
+            {confirmingDelete ? "Confirm delete?" : "Delete"}
+          </button>
+        ) : null}
       </div>
     );
   }

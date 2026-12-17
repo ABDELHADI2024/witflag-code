@@ -19,13 +19,14 @@ export interface TaskPanelProps {
   onEditTitle: (taskId: string, title: string) => void;
   onDelete: (taskId: string) => void;
   onSave: () => void;
+  onLoadLatest?: () => void;
 }
 
 // Task Agent view (Lot 07/42): plan creation (Basic/Medium/Thinking), task
 // authoring, confirmation, execution controls, progression, dependencies,
 // results and errors. All state lives in the parent hooks; this component
 // only renders and forwards intent.
-export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPause, onResume, onCancel, onRetry, onEditTitle, onDelete, onSave }: TaskPanelProps) {
+export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPause, onResume, onCancel, onRetry, onEditTitle, onDelete, onSave, onLoadLatest }: TaskPanelProps) {
   const [goal, setGoal] = useState("");
   const [level, setLevel] = useState<PlanLevel>("medium");
   const [taskTitle, setTaskTitle] = useState("");
@@ -74,7 +75,10 @@ export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPau
         <button type="submit" disabled={!goal.trim()}>New plan</button>
       </form>
       {!plan ? (
-        <div className="task-empty"><p>No task plan yet. Describe a goal to create the first plan.</p></div>
+        <div className="task-empty">
+          <p>No task plan yet. Describe a goal to create the first plan.</p>
+          {onLoadLatest ? <button type="button" onClick={onLoadLatest}>Restore latest plan</button> : null}
+        </div>
       ) : (
         <>
           <header className="tasks-header" aria-label="Current plan">
