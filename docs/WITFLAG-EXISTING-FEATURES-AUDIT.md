@@ -37,7 +37,7 @@ cette PR part de `main` et ne touche pas ces branches.
 | 04 Providers | EXISTING/VERIFIED (partiel) | Catalogue 288 providers, `/connect` masqué + validation live (`provider-catalog.mjs`, tests verts) ; OAuth non vérifié |
 | 05 Sélection modèle | EXISTING | Picker `/models` filtrant, fallback NVIDIA sans clé ; prix/capacités affichés : non vérifié |
 | 06 Modes de travail | PARTIAL | Chat + `/code` ; Plan/Review/Debug/Auto : PR #22 non mergée |
-| 07 Task Agent | PARTIAL | `packages/missions` (plan validé, approval, progress sur evidence) + Desktop Mission Control « preview only » ; **aucun Task Agent dans le CLI** (grep vide), pas de niveaux Basic/Medium/Thinking dans le TUI |
+| 07 Task Agent | PARTIAL (CLI livré) | Plan Basic/Medium/Thinking, édition/confirmation, persistance dans le CLI (`task-agent.mjs`, `/tasks *`) ; **exécution réelle via inspectAgent et parallèle coordonné ajoutés (Mission 3)** ; panneau latéral TASKS dans la sidebar TUI. Desktop panneau tâches : à faire. |
 | 08 Agents spécialisés | PARTIAL | `packages/agents` (profiles, mailbox, parallel, supervision) testé ; catalogue 20 rôles du blueprint non exposé en UI |
 | 09 Agents personnalisés | PARTIAL | Définitions/assignment testés (`packages/agents`) ; UI create/edit/import absente du CLI |
 | 10 Orchestration parallèle | PARTIAL | `parallel.ts`, worktrees (`git.mjs`) ; conflits/verrous UI non vérifiés |
@@ -69,8 +69,8 @@ cette PR part de `main` et ne touche pas ces branches.
 | 36 Doc/communauté | PARTIAL | README + docs/cli LOT-* ; site/exemples/feedback absents |
 | 37 Partenariats providers | BLOCKED | Aucun accord confirmé |
 | 38 Modèle économique | BLOCKED | Décision commerciale non prise |
-| 39 Défilement intelligent | **MISSING → implémenté dans cette PR (CLI)** | Avant : seul le panneau diff défilait (↑↓). Après : scrollbar proportionnelle, molette, drag, clic piste, PgUp/PgDn, Top/Bottom, follow suspendu — `apps/cli/src/scroll.mjs` |
-| 40 Copie universelle | **MISSING → implémenté dans cette PR (CLI+Desktop)** | Avant : aucun bouton Copy. Après : `[Copy response]` sous chaque réponse, `/copy`, Ctrl+Y, presse-papiers réel — `apps/cli/src/clipboard.mjs` |
+| 39 Défilement intelligent | VERIFIED (CLI) | Scrollbar proportionnelle, molette, drag pressé/clic piste, PgUp/PgDn, /top, /bottom, follow suspendu — `apps/cli/src/scroll.mjs` + tests verts (clipboard-scroll.test.mjs) |
+| 40 Copie universelle | VERIFIED (CLI+Desktop) | `[Copy response]` sous chaque réponse, `/copy [last|code|N|conversation]`, Ctrl+Y, presse-papiers OS réel — `apps/cli/src/clipboard.mjs` + tests verts ; Desktop boutons Copy — build vert, runtime Electron NOT TESTED |
 | 41 Ergonomie avancée | PARTIAL | Sidebar toggle, palette ; recherche conversation/bookmark absents |
 | 42 Ergonomie Desktop | PARTIAL | Panels redimensionnables/rétractables, onglets ; drag&drop fichiers, plein écran non vérifiés |
 
