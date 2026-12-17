@@ -176,7 +176,9 @@ return {chatId};});
   ipcMain.handle("agent:delete",async(e,agentId)=>{trusted(e);agentRegistry.remove(agentId);return {id:agentId};});
   ipcMain.handle("agent:import",async(e,agentDef)=>{trusted(e);const a=agentRegistry.importAgent(agentDef);return {id:a.id};});
   ipcMain.handle("agent:export",async(e,agentId)=>{trusted(e);return agentRegistry.exportAgent(agentId);});
-  ipcMain.handle("agent:list",async e=>{trusted(e);return agentRegistry.list();});
+  // Full instances (not summaries): the renderer hydrates its registry from
+  // this list and keeps it fresh through agent events.
+  ipcMain.handle("agent:list",async e=>{trusted(e);return agentRegistry.snapshot();});
   ipcMain.handle("agent:message",async(e,msg)=>{trusted(e);if(!msg||typeof msg.from!=="string"||typeof msg.to!=="string"||typeof msg.type!=="string")throw Error("Invalid message");const target=agentRegistry.get(msg.to);if(!target)throw Error("Target agent not found");if(!agentRegistry.get(msg.from))throw Error("Source agent not found");if(target.state==="disabled")throw Error("Target agent is disabled");routeMessage({...msg,depth:(msg.depth||0)+1,timestamp:new Date().toISOString()});return {accepted:true};});
   ipcMain.on("agent:subscribe",(e)=>{trusted(e);agentEventListeners.add(data=>{if(!e.sender.isDestroyed())e.sender.send("agent:event",data);});e.sender.send("agent:list",agentRegistry.list());});
   win.loadFile(entry);

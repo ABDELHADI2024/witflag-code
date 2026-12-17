@@ -76,7 +76,7 @@ export class NotificationCenter {
     this.items = this.items.filter((n) => n.id !== id);
     this.emit();
   }
-  list(): readonly Notification[] { return [...this.items]; }
+  list(): Notification[] { return [...this.items]; }
   subscribe(listener: (items: Notification[]) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

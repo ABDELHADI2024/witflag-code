@@ -31,3 +31,60 @@ kbd{background:#20232b;border:1px solid #404653;border-radius:4px;padding:2px 6p
 .high-contrast{--focus:#fff}
 .reduced-motion *{transition:none !important;animation:none !important}
 :focus-visible{outline:2px solid var(--focus,#55b9ad);outline-offset:1px}
+/* LOT 42: Task Agent panel */
+.tasks-panel{width:300px;flex-shrink:0;border-left:1px solid #343844;background:#191c23;display:flex;flex-direction:column;min-width:240px}
+.tasks-header{padding:12px;border-bottom:1px solid #343844;background:#20232b}
+.tasks-title{font-size:13px;font-weight:600;letter-spacing:1px;color:#55b9ad;text-transform:uppercase;margin:0}
+.tasks-sub{font-size:11px;color:#94a3b8;margin:2px 0 0 0}
+.tasks-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.tasks-actions button{font-size:11px;padding:4px 8px}
+.tasks-body{overflow:auto;flex:1;padding:8px}
+.tasks-progress{margin-bottom:10px}
+.tasks-progress-bar{height:6px;background:#343844;border-radius:3px;overflow:hidden;margin-bottom:4px}
+.tasks-progress-fill{height:100%;background:#55b9ad;transition:width 0.3s ease}
+.task-item{padding:8px;border-bottom:1px solid #334155;cursor:pointer}
+.task-item:hover{background:#292e38}
+.task-mark{font-weight:bold;margin-right:6px}
+.task-item.task-running .task-mark{color:#fbbf24}
+.task-item.task-succeeded .task-mark{color:#4ade80}
+.task-item.task-failed .task-mark{color:#f87171}
+.task-item.task-blocked .task-mark{color:#fbbf24}
+.task-item.task-cancelled .task-mark{color:#94a3b8}
+.task-agent{font-size:10px;color:#94a3b8;margin-left:4px}
+.task-deps{font-size:10px;color:#94a3b8;margin-left:6px}
+.task-details{padding:6px 0;border-top:1px solid #334155;margin-top:4px}
+.task-actions{margin-top:4px}
+.task-actions button{font-size:11px;padding:3px 6px}
+.task-empty{padding:24px;text-align:center;color:#94a3b8}
+.tasks-view{padding:20px;overflow:auto;flex:1;min-height:0}
+.tasks-view h2{margin:0 0 12px 0;font-size:16px;color:#e7e9ee}
+.agent-card{border:1px solid #404653;border-radius:6px;padding:12px;margin-bottom:8px;overflow-wrap:anywhere;background:#20232b}
+.agent-card.selected{border-color:#55b9ad;background:#292e38}
+.agent-card strong{color:#e7e9ee}
+.agent-actions{display:flex;gap:6px;margin-top:8px}
+.agent-actions button{font-size:11px;padding:4px 8px;flex:1}
+.agent-detail{margin-top:12px}
+.agent-detail label{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.agent-detail input{background:#292e38;border:1px solid #404653;border-radius:4px;padding:4px 6px;color:inherit;width:140px}
+/* Agent Manager grid */
+.tasks-view .agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+/* Mission 07: Agent Manager + Task Agent views */
+.view-note{font-size:12px;color:#94a3b8;margin:0 0 12px 0}
+.agent-toolbar{display:flex;gap:8px;margin-bottom:12px}
+.agent-toolbar input{flex:1}
+.agent-toolbar button{white-space:nowrap}
+.agent-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.agent-card-head button{background:transparent;border:1px solid #404653;color:#e7e9ee;padding:2px 8px;border-radius:4px;cursor:pointer}
+.agent-specialty{font-size:11px;color:#94a3b8}
+.agent-description{font-size:12px;color:#aeb7c4;margin:8px 0 0 0}
+.agent-meta{font-size:11px;color:#94a3b8;margin-top:8px}
+.agent-detail-panel{margin-top:20px;border:1px solid #404653;border-radius:6px;padding:16px;background:#20232b}
+.agent-editor-actions{display:flex;gap:8px;margin-top:8px}
+.custom-agent-form{margin-bottom:16px}
+.danger{color:#f87171}
+.plan-create-form{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.plan-create-form input{flex:1;min-width:200px}
+.task-add-form{margin-top:8px}
+.task-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.task-error{color:#f87171}
+.task-title{font-weight:600}
