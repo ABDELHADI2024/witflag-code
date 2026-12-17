@@ -48,3 +48,28 @@ workspace:open/list/read/save/git, provider:key:set/status/delete/budget/usage/c
 ## 9. Preuves
 - Build Desktop : `npm run build` réussit (37s environ)
 - IPC main.cjs : gestionnaires task: ajoutés dans cette mission
+
+## 8. Mission 07 (17/12/2026) — Correctif runtime + contrats TypeScript
+
+### Cause racine
+- preload.cjs : SyntaxError (await dans une flèche non-async, browserNewTab) introduite par le
+  merge Mission 06 — Electron ne chargeait pas le pont, window.witflag n'existait pas, tout le
+  renderer était mort au runtime. Le build Vite (qui ne compile pas preload.cjs) masquait le problème.
+- Méthodes IPC Task/Agent présentes dans main.cjs mais absentes du preload.
+- main.tsx référençait des états (agents, agentEditValue) et une fonction (agentDuplicate) non
+  définis — ReferenceError au runtime.
+
+### Livré
+- preload.cjs réécrit en contrat lisible (multi-lignes), tous les canaux pontés
+  (task:plan-edit/delete/reorder/regenerate/save, agent:* complet).
+- TypeScript strict : tsconfig.json + src/types/witflag.ts (contrat window.witflag complet) +
+  typecheck en CI (.github/workflows/witflag-desktop.yml).
+- Architecture : main.tsx allégé (entrée), App.tsx (composition), components/agents +
+  components/tasks, services/ipc.ts, stores purs testables (task-store.cjs, agent-store.cjs).
+- Vues séparées : Tasks (Task Agent) et Agents (Agent Manager).
+- Catalogue canonique de 20 agents (SPECIALIZED_AGENTS de packages/agents), plus de duplication inline.
+- Persistance des agents et des plans de tâches (userData JSON, durcissement type vault).
+
+### Preuves
+- Smoke Electron 12/12 PASS ; E2E fonctionnel 24 PASS (docs/WITFLAG-MISSION-07-REPORT.md).
+- Matrice IPC exécutable : docs/specifications/IPC-CONTRACTS.md + apps/desktop/test/ipc-contracts.test.mjs.

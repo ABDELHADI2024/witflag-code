@@ -21,3 +21,20 @@ Chaque rôle a un ensemble de capacités par défaut (workspace.read, workspace.
 ## 6. Preuves
 - `packages/agents/test/agents.test.ts` : tests verts
 - `toolsForRole()` dans task-agent.mjs mappe chaque rôle à ses outils autorisés
+
+## Agent Manager Desktop (Mission 07)
+
+### Livré
+- Vue « Agent Manager » (AgentManager/AgentCard/AgentEditor) : catalogue des 20 agents
+  spécialisés issus du catalogue canonique (SPECIALIZED_AGENTS de packages/agents, commité),
+  filtre, création d'instance par agent, configuration (provider/modèle indépendants, catalogue
+  de modèles par provider, budget), duplication (identifiant unique, permissions jamais élargies),
+  activation/désactivation, suppression (gate en deux temps).
+- Le processus principal valide rôles/spécialités contre profiles de packages/agents (bundle
+  agent-catalog.cjs) et permissions contre les capabilities de packages/policy.
+- Section « Your agents » : instances hors catalogue (custom + doublons) pilotables depuis l'UI.
+- Persistance : userData/witflag-agents.json, hydratation au démarrage.
+
+### Preuves
+- E2E : 20 cartes affichées, création custom, provider/modèle indépendants, duplication,
+  activation/désactivation, suppression, persistance après redémarrage — 24 PASS.

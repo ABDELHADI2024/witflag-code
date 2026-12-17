@@ -1,0 +1,124 @@
+{
+  "results": [
+    {
+      "name": "E01 launch: WITFLAG CODE shell without runtime errors",
+      "status": "PASS"
+    },
+    {
+      "name": "IPC bridge: window.witflag present and agentList round trip",
+      "status": "PASS"
+    },
+    {
+      "name": "workspace fixture opened (execution prerequisite)",
+      "status": "PASS"
+    },
+    {
+      "name": "E02 navigation to Tasks (Task Agent view)",
+      "status": "PASS"
+    },
+    {
+      "name": "E03 navigation to Agents (Agent Manager view)",
+      "status": "PASS"
+    },
+    {
+      "name": "E04 catalog displays the 20 specialized agents",
+      "status": "PASS"
+    },
+    {
+      "name": "E05 custom agent creation",
+      "status": "PASS"
+    },
+    {
+      "name": "E06+E07 provider and model are configured independently",
+      "status": "PASS"
+    },
+    {
+      "name": "E08 agent duplication gets a unique id",
+      "status": "PASS"
+    },
+    {
+      "name": "E09 disable then re-enable",
+      "status": "PASS"
+    },
+    {
+      "name": "E10 controlled deletion (two-step inline gate)",
+      "status": "PASS"
+    },
+    {
+      "name": "E11+E12+E13 plans Basic, Medium and Thinking are created",
+      "status": "PASS"
+    },
+    {
+      "name": "E14 task authoring, inline edit and confirmation",
+      "status": "PASS"
+    },
+    {
+      "name": "E15 real execution of tasks (synthetic provider)",
+      "status": "PASS"
+    },
+    {
+      "name": "plan save persists to the task store",
+      "status": "PASS"
+    },
+    {
+      "name": "E16 parallel execution of independent tasks",
+      "status": "PASS"
+    },
+    {
+      "name": "E17 pause and resume (best effort on a live plan)",
+      "status": "NOT TESTED",
+      "reason": "synthetic provider settles the plan faster than the UI can pause it; the pause/resume state machine is covered by task-store.test.mjs"
+    },
+    {
+      "name": "E18 retry after error",
+      "status": "NOT TESTED",
+      "reason": "the synthetic provider cannot fail a task and no failure-injection path exists through the UI; retry semantics (unblocking dependents, state validation) are covered by task-store.test.mjs"
+    },
+    {
+      "name": "E19 cancellation",
+      "status": "PASS"
+    },
+    {
+      "name": "E21 copy response",
+      "status": "PASS"
+    },
+    {
+      "name": "E22 vertical scrolling of the conversation area",
+      "status": "PASS"
+    },
+    {
+      "name": "E23 panel resizing",
+      "status": "NOT IMPLEMENTED",
+      "reason": "no panel resize UI exists in the current build (fixed-width tasks aside, fixed-height bottom panels); the PanelResizer component is a target-structure item, not a regression"
+    },
+    {
+      "name": "E24 unauthorized operations are refused",
+      "status": "PASS"
+    },
+    {
+      "name": "plan saved as the persistence target for restart",
+      "status": "PASS"
+    },
+    {
+      "name": "E25 no unhandled JavaScript exceptions during the session",
+      "status": "PASS"
+    },
+    {
+      "name": "E20 agents and task plans persist across restart",
+      "status": "PASS"
+    },
+    {
+      "name": "E25 (session 2) no unhandled JavaScript exceptions",
+      "status": "PASS"
+    }
+  ],
+  "pageErrors": [],
+  "consoleErrors": [],
+  "evidence": "C:\\Users\\A\\AppData\\Local\\Temp\\witflag-e2e-oqfAX6\\evidence",
+  "profile": "C:\\Users\\A\\AppData\\Local\\Temp\\witflag-e2e-oqfAX6\\profile",
+  "limitations": [
+    "synthetic provider only (no live network providers)",
+    "native dialogs substituted for workspace selection",
+    "E17 pause is best effort on a live plan"
+  ]
+}

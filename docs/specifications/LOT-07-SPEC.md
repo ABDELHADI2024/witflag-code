@@ -73,3 +73,29 @@ Tâches indépendantes en parallèle, dépendances respectées (readyTasks), max
 - PR #30 : https://github.com/ABDELHADI2024/witflag-code/pull/30 (plan)
 - PR #31 : https://github.com/ABDELHADI2024/witflag-code/pull/31 (exécution réelle + parallèle)
 - Tests : task-agent.test.mjs (8), task-engine.test.mjs (8), task-agent-tui.test.mjs (3) — tous verts.
+
+## Task Agent Desktop (Mission 07)
+
+### Livré
+- Vue dédiée « Task Agent » (TaskPanel) : création de plans Basic/Medium/Thinking, ajout de tâches
+  (titre + agent), édition inline du titre, confirmation, démarrage, pause/reprise (redémarrage de
+  l'exécuteur corrigé), annulation, retry, suppression (gate en deux temps), sauvegarde.
+- Exécution réelle via provider synthétique (workspace.chat), progression issue des événements
+  réels (task-started/task-updated/plan-*).
+- Bugs corrigés : boucle infinie blockedTasks, task:plan-confirm (planId:id), refus des brouillons
+  vides, resume ne relançant pas l'exécuteur, statut du plan non synchronisé avec l'UI.
+- Persistance : plans dans userData/witflag-task-plans.json (auto-sauvegarde à chaque mutation +
+  « Restore latest plan »).
+- Exécution parallèle bornée (MAX_PARALLEL_TASKS=4), dépendances via readyTasks (Lot 10).
+
+### Écarts documentés
+- Reorder et Regenerate : IPC + store implémentés et testés (task-store.test.mjs), boutons UI
+  Desktop non câblés.
+- E17 pause : best effort (provider synthétique trop rapide pour attraper un plan running de
+  manière fiable) ; machine à états couverte par tests unitaires.
+- E18 retry : pas d'injection d'échec via l'UI avec le provider synthétique ; sémantique couverte
+  par tests unitaires.
+
+### Preuves
+- E2E : plans Basic/Medium/Thinking créés, édités, confirmés, exécutés (2/2, 3/3), annulés,
+  persistés après redémarrage — 24 PASS.

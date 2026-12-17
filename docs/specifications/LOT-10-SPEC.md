@@ -23,3 +23,17 @@ Exécuter plusieurs tâches en parallèle tout en respectant leurs dépendances 
 
 ## 6. Preuves
 - `apps/cli/test/task-engine.test.mjs` : 8 tests verts (dépendances, locks, pause, retry)
+
+## Orchestration Desktop (Mission 07)
+
+### Livré
+- Runner parallèle borné dans le processus principal Desktop (runPlan/runTask) : jusqu'à
+  MAX_PARALLEL_TASKS=4 tâches prêtes concurrentes, dépendances via readyTasks, pause/annulation
+  stoppent la planification (les tâches en vol se terminent sans écraser l'état cancelled).
+- Corrigé : exécution strictement séquentielle, resume ne relançant pas l'exécuteur, boucle
+  infinie blockedTasks (détection des dépendances bloquées).
+- CLI inchangé (createParallelTaskRunner + FileLockManager restent la référence TUI).
+
+### Preuves
+- task-store.test.mjs : graphe de dépendances, blocage, retry, progression (13 tests).
+- E2E E16 : 3 tâches indépendantes exécutées et terminées (3/3) — 24 PASS.

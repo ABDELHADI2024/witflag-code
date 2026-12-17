@@ -119,3 +119,21 @@ Permettre à l'utilisateur de consulter et piloter le Task Agent depuis un panne
 - CI verte (ubuntu, windows, browser-live).
 - Tests TUI nouveaux verts.
 - SHA distant vérifié identique au local.
+
+## Ergonomie Desktop (Mission 07)
+
+### Livré
+- Moniteur latéral TASKS (Mission 06) préservé + vue complète « Task Agent » (création, édition,
+  exécution, détails, actions temps réel).
+- Gates de suppression inline en deux temps (agents + tâches) remplaçant window.confirm natif
+  (non fiable sous automation, UX inférieure).
+- Édition inline du titre de tâche (plus de window.prompt) dans la vue Task.
+- Synchronisation temps réel du statut du plan (Start/Pause/Resume/Cancel reflètent l'état réel
+  du runner).
+
+### Écarts documentés
+- Redimensionnement des panneaux (E23) : NON implémenté — panneau latéral à largeur fixe,
+  panneaux bas à hauteur fixe. PanelResizer est un élément de structure cible.
+
+### Preuves
+- E2E : navigation, suppression en deux temps, édition inline, statuts temps réel — 24 PASS, 0 FAIL.
