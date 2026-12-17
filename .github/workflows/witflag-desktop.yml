@@ -48,3 +48,27 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm run build
+  # Mission 07 (M07-ELECTRON-006): real Electron launch on Windows — the
+  # platform where the trailing-separator launch bug lived. Needs the Electron
+  # binary (install scripts enabled) and a built renderer.
+  electron-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm run test:electron
+      - run: node apps/desktop/tests/mission07-e2e.mjs
+        env:
+          WITFLAG_EVIDENCE_DIR: ${{ runner.temp }}\witflag-e2e-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-e2e-evidence
+          path: ${{ runner.temp }}\witflag-e2e-evidence
+          if-no-files-found: ignore
+          retention-days: 7
