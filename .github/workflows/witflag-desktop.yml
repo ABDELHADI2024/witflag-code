@@ -1,0 +1,50 @@
+name: WITFLAG Desktop
+on:
+  push:
+    branches: [main, feat/mission07-task-desktop, feat/consolidation-mission06]
+    paths: ['apps/desktop/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-desktop.yml']
+  pull_request:
+    paths: ['apps/desktop/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-desktop.yml']
+  workflow_dispatch:
+concurrency:
+  group: witflag-desktop-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run typecheck --workspace @witflag/desktop
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run test:desktop
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run build
