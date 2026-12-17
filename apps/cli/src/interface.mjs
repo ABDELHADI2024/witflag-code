@@ -27,6 +27,8 @@ import { renderDiff } from './diff.mjs';
 import { credentialName, validCredential, resolveCredential } from './credentials.mjs';
 import { lazyVault } from './vault.mjs';
 import { terminalText } from './tui-status.mjs';
+import { copyToClipboard, assistantResponses, extractCodeBlocks } from './clipboard.mjs';
+import { clampOffset, scrollbarGeometry, offsetForTrackRow, isAtBottom, parseSgrMouse } from './scroll.mjs';
 
 const failureReasons = {
   authentication: 'Authentication failed',
@@ -100,6 +102,8 @@ const HELP = [
   '/sessions        reopen a saved session (same provider/model)',
   '/sidebar         toggle the session sidebar',
   '/clear           clear conversation',
+  '/copy [last|code|N] copy last response (or last code block, or Nth response); ctrl+y = copy last',
+  '/top /bottom     jump to conversation top / bottom (PgUp/PgDn + mouse wheel/drag also scroll)',
   '/exit            quit (Ctrl-C twice also quits)',
 ].join('\n');
 
@@ -114,6 +118,9 @@ const PALETTE = [
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
   { label: '/sidebar', hint: 'toggle session sidebar (ctrl+b)', run: 'submit:/sidebar' },
   { label: '/clear', hint: 'clear conversation', run: 'submit:/clear' },
+  { label: '/copy', hint: 'copy last response (ctrl+y)', run: 'submit:/copy' },
+  { label: '/top', hint: 'scroll to top', run: 'submit:/top' },
+  { label: '/bottom', hint: 'scroll to bottom (resume live follow)', run: 'submit:/bottom' },
   { label: '/exit', hint: 'quit', run: 'submit:/exit' },
 ];
 const SIDEBAR_MIN_COLS = 100;
@@ -125,6 +132,7 @@ export async function runInterface({
   input = process.stdin, output = process.stdout,
   request = ask, discover = listModels, agent = inspectAgent,
   storeSecret = (p, s) => lazyVault.set(p, s),
+  copyImpl = null, // injectable clipboard writer for tests; default = real system clipboard
   onModelSelected = async () => {},
   hasCredential = async p => { try { await resolveCredential(p, { vault: lazyVault }); return true; } catch { return false; } },
 } = {}) {
@@ -145,6 +153,19 @@ export async function runInterface({
     sidebarOpen: true, savedSessions: [], homeDismissed: false,
     files: new Map(), // path -> 'proposed' | 'modified' (this session only)
     diffPanel: null, // {path, lines, scroll} while an approval is pending
+    scrollOffset: null, followBottom: true, dragScroll: null, layout: null, // Lot 39 scroll state
+  };
+  const doCopy = async text => {
+    try {
+      if (copyImpl) await copyImpl(String(text));
+      else copyToClipboard(String(text));
+      state.status = state.busy ? 'Copied ✓ (streaming — partial response)' : 'Copied ✓';
+      render();
+      return true;
+    } catch (e) {
+      say('error', `Copy failed: ${terminalText(e?.message ?? 'clipboard unavailable')}`);
+      return false;
+    }
   };
   const providerLabel = () => state.provider ?? 'select a provider';
   let history = [];
@@ -191,14 +212,19 @@ export async function runInterface({
 
   function messageLines(width) {
     const out = [];
+    const copyLineAt = new Map(); // absolute line index -> assistant response index (Lot 40)
+    let assistantIdx = -1;
     for (const m of state.messages) {
       if (m.role === 'user') {
         out.push(paintHex('┃ you', THEME.primary));
         for (const l of wrapText(m.text, width - 2)) out.push('┃ ' + l);
         out.push('');
       } else if (m.role === 'assistant') {
+        assistantIdx++;
         out.push(paintHex('✦ witflag', THEME.secondary));
         for (const l of wrapText(m.text, width - 2)) out.push('  ' + (/\s*```/.test(l) ? paint(l, DIM) : l));
+        copyLineAt.set(out.length, assistantIdx);
+        out.push(paintHex('  [Copy response]', THEME.primary));
         out.push('');
       } else if (m.role === 'error') {
         for (const l of wrapText(m.text, width - 2)) out.push(paintHex('│ ' + l, THEME.error));
@@ -208,8 +234,34 @@ export async function runInterface({
         for (const l of wrapText(m.text, width - 2)) out.push(paintHex('│ ' + l, THEME.muted));
       }
     }
-    return out;
+    return { lines: out, copyLineAt };
   }
+
+  const applyScrollbar = (areaLines, total, view, width) => {
+    if (total <= view) return areaLines;
+    const offset = state.layout?.lastOffset ?? 0;
+    const geo = scrollbarGeometry({ total, view, offset });
+    return areaLines.map((l, row) => {
+      const onThumb = row >= geo.thumbTop && row < geo.thumbTop + geo.thumbSize;
+      const bar = paintHex(onThumb ? '█' : '│', onThumb ? THEME.primary : THEME.border);
+      const padded = l + ' '.repeat(Math.max(0, width - 1 - visibleLen(l)));
+      return truncateVisible(padded, Math.max(1, width - 1)) + bar;
+    });
+  };
+
+  const currentOffset = () => {
+    const layout = state.layout;
+    if (!layout) return 0;
+    if (state.followBottom || state.scrollOffset == null) return Math.max(0, layout.total - layout.view);
+    return clampOffset(state.scrollOffset, layout.total, layout.view);
+  };
+  const setScrollOffset = next => {
+    const layout = state.layout;
+    if (!layout) return;
+    state.scrollOffset = clampOffset(next, layout.total, layout.view);
+    state.followBottom = isAtBottom(state.scrollOffset, layout.total, layout.view);
+    render();
+  };
 
   function sidebarLines(width, bodyRows) {
     const w = Math.max(8, width - 2);
@@ -329,9 +381,24 @@ export async function runInterface({
       while (area.length < bodyRows) area.push('');
       area = area.slice(-bodyRows);
     } else {
-      const lines = messageLines(mainCols);
-      area = lines.slice(-bodyRows);
+      const { lines, copyLineAt } = messageLines(mainCols);
+      const total = lines.length, view = bodyRows;
+      const prevLayout = state.layout;
+      const offset = (state.followBottom || state.scrollOffset == null)
+        ? Math.max(0, total - view)
+        : clampOffset(state.scrollOffset, total, view);
+      state.scrollOffset = offset;
+      state.followBottom = state.followBottom || isAtBottom(offset, total, view);
+      const copyRows = new Map(); // screen row (1-based; area starts at row 3) -> assistant index
+      for (let row = 0; row < view; row++) {
+        const abs = offset + row;
+        if (copyLineAt.has(abs)) copyRows.set(row + 3, copyLineAt.get(abs));
+      }
+      state.layout = { total, view, cols, lastOffset: offset, copyRows, mainCols };
+      void prevLayout;
+      area = lines.slice(offset, offset + view);
       while (area.length < bodyRows) area.push('');
+      area = applyScrollbar(area, total, view, mainCols);
       if (state.mode === 'approve') area[bodyRows - 1] = paintHex('Apply this edit?  [y] approve · [N] refuse', THEME.primary);
     }
     if (sidebarVisible) {
@@ -354,7 +421,7 @@ export async function runInterface({
       ? ['↑↓ scroll diff', 'y approve', 'N refuse', 'esc refuse']
       : state.busy
         ? ['esc interrupt']
-        : ['ctrl+p commands', 'ctrl+b sidebar', '/models model', '/code task', 'esc cancel'];
+        : ['ctrl+p commands', 'ctrl+b sidebar', 'PgUp/PgDn scroll', '/models model', '/code task', 'esc cancel'];
     const footerRightFull = `${providerLabel()}/${state.model ?? 'select a model'}`;
     const rightMax = Math.max(10, Math.min(footerRightFull.length, Math.floor(cols / 2)));
     const footerRightText = footerRightFull.length > rightMax
@@ -391,7 +458,7 @@ export async function runInterface({
     if (input === process.stdin) input.pause();
     output.removeListener?.('resize', render);
     try { input.setRawMode?.(false); } catch {}
-    output.write(ESC + '[?25h' + ESC + '[?1049l');
+    output.write(ESC + '[?1006l' + ESC + '[?1002l' + ESC + '[?1000l' + ESC + '[?25h' + ESC + '[?1049l');
     resolveDone();
   };
 
@@ -579,8 +646,29 @@ export async function runInterface({
       return;
     }
     if (cmd === '/providers') { say('system', Object.keys(providerCatalog).join('\n')); return; }
+    if (cmd === '/copy' || cmd === '/copylast') {
+      const responses = assistantResponses(state.messages);
+      if (!responses.length) { say('error', 'No assistant response to copy yet'); return; }
+      if (cmd === '/copylast' || rest === '' || rest === 'last') { void doCopy(responses[responses.length - 1]); return; }
+      if (rest === 'code') {
+        for (let i2 = responses.length - 1; i2 >= 0; i2--) {
+          const blocks = extractCodeBlocks(responses[i2]);
+          if (blocks.length) { void doCopy(blocks[blocks.length - 1]); return; }
+        }
+        say('error', 'No code block in any response yet'); return;
+      }
+      if (rest === 'conversation' || rest === 'all') {
+        void doCopy(state.messages.map(m => String(m.text ?? '')).join('\n')); return;
+      }
+      const n = Number(rest);
+      if (Number.isInteger(n) && n >= 1 && n <= responses.length) { void doCopy(responses[n - 1]); return; }
+      say('error', `Usage: /copy [last|code|conversation|1-${responses.length}]`); return;
+    }
+    if (cmd === '/top') { setScrollOffset(0); return; }
+    if (cmd === '/bottom') { setScrollOffset(state.layout ? Math.max(0, state.layout.total - state.layout.view) : 0); state.followBottom = true; render(); return; }
     if (cmd === '/clear') {
       state.messages = []; history = []; state.turns = 0; state.files.clear();
+      state.scrollOffset = null; state.followBottom = true;
       if (session) session.save([]);
       refreshSavedSessions();
       say('system', 'History cleared'); return;
@@ -751,6 +839,37 @@ export async function runInterface({
     while (i < s.length) {
       const ch = s[i];
       if (ch === ESC) {
+        // SGR mouse reporting (Lot 39/40): wheel, scrollbar drag/track-click, [Copy response] clicks.
+        const mouseMatch = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(s.slice(i));
+        if (mouseMatch) {
+          const ev = parseSgrMouse(mouseMatch[0].slice(2));
+          i += mouseMatch[0].length;
+          const layout = state.layout;
+          if (ev && layout && (state.mode === 'input' || state.mode === 'approve') && state.mode !== 'picker' && state.mode !== 'palette') {
+            const areaTopRow = 3, areaBottomRow = 2 + layout.view;
+            if (ev.wheel) {
+              if (state.mode === 'input') setScrollOffset(currentOffset() + ev.wheelDir * 3);
+            } else if (ev.release) {
+              state.dragScroll = null;
+            } else if (ev.left && !ev.motion && ev.y >= areaTopRow && ev.y <= areaBottomRow) {
+              // Click/drag on the scrollbar column (last column of the conversation area).
+              if (ev.x === layout.mainCols) {
+                const row = ev.y - areaTopRow;
+                const geo = scrollbarGeometry({ total: layout.total, view: layout.view, offset: currentOffset() });
+                if (row >= geo.thumbTop && row < geo.thumbTop + geo.thumbSize) state.dragScroll = { grab: row - geo.thumbTop };
+                else setScrollOffset(offsetForTrackRow(row, { total: layout.total, view: layout.view, offset: currentOffset() }));
+              } else if (layout.copyRows.has(ev.y)) {
+                const responses = assistantResponses(state.messages);
+                const text = responses[layout.copyRows.get(ev.y)];
+                if (text != null) void doCopy(text);
+              }
+            } else if (ev.left && ev.motion && state.dragScroll && ev.x === layout.mainCols) {
+              const row = Math.min(Math.max(0, ev.y - areaTopRow), Math.max(0, layout.view - 1));
+              setScrollOffset(offsetForTrackRow(row, { total: layout.total, view: layout.view, offset: currentOffset(), grabOffset: state.dragScroll.grab }));
+            }
+          }
+          continue;
+        }
         const seq = s.slice(i, i + 3);
         const inDialog = state.mode === 'picker' || state.mode === 'palette';
         const pageSeq = s.slice(i, i + 4);
@@ -758,6 +877,10 @@ export async function runInterface({
           if (state.mode === 'approve' && state.diffPanel) {
             const delta = pageSeq === `${ESC}[5~` ? -10 : 10;
             state.diffPanel.scroll = Math.max(0, state.diffPanel.scroll + delta);
+          } else if (state.mode === 'input' && state.layout) {
+            const step = Math.max(1, state.layout.view - 2);
+            setScrollOffset(currentOffset() + (pageSeq === `${ESC}[5~` ? -step : step));
+            i += 4; continue;
           }
           i += 4; render(); continue;
         }
@@ -789,6 +912,12 @@ export async function runInterface({
       }
       if (ch === '\x10') { // Ctrl-P: command palette (OpenCode default)
         if (!state.busy && state.mode === 'input') openDialog('palette');
+        i++; continue;
+      }
+      if (ch === '\x19') { // Ctrl-Y: copy last assistant response, regardless of scroll position
+        const responses = assistantResponses(state.messages);
+        if (responses.length) void doCopy(responses[responses.length - 1]);
+        else say('error', 'No assistant response to copy yet');
         i++; continue;
       }
       if (ch === '\x02') { // Ctrl-B: toggle sidebar (never during approval/secret/dialogs)
@@ -866,7 +995,7 @@ export async function runInterface({
   output.on?.('resize', render);
   const onSigint = () => { if (state.busy) state.active?.abort(); else finish(); };
   process.once('SIGINT', onSigint);
-  output.write(ESC + '[?1049h' + ESC + '[?25h');
+  output.write(ESC + '[?1049h' + ESC + '[?25h' + ESC + '[?1000h' + ESC + '[?1002h' + ESC + '[?1006h');
   render();
   if (!state.provider) openProviderSetup();
   else if (!state.model) void submit('/models');
