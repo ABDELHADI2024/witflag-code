@@ -205,3 +205,21 @@ Chaque écran, bouton, commande et interaction doit recevoir un ID, préconditio
 
 ## Roadmap
 Fondations → providers → moteur coding → MCP → Task Agent → agents autonomes → mémoire/reprise → Desktop/extensions → validation multiplateforme → publication. Avant clôture : audit réel du dépôt et concurrents, matrice de traçabilité, contrats techniques fichier par fichier, tests et preuves. Les propositions de framework, raccourcis, catalogue agents et modèle économique restent à arbitrer. Ce document ne modifie pas le code applicatif.
+
+## Protocole permanent de développement, publication et nettoyage local (17 décembre 2026)
+Directive permanente ajoutée à la demande du mainteneur. Elle prime sur toute pratique antérieure contradictoire.
+
+### GITHUB FIRST
+GitHub est la source officielle et permanente du projet. Le PC local sert uniquement d'environnement temporaire de développement, de compilation et de test. Aucun développement ne doit rester exclusivement sur le disque local.
+
+### Espace de travail temporaire
+Chaque mission utilise un dossier temporaire unique, exclusivement réservé à cette mission, dont le chemin absolu est identifié dans le rapport. Le dépôt officiel y est cloné, l'origine Git vérifiée, les dépendances installées, les développements et tests réalisés. Ne jamais modifier ni supprimer les autres projets ou dossiers personnels présents sur le PC.
+
+### Publication après chaque lot
+Après chaque lot ou ensemble cohérent de micro-tâches : vérifier les fichiers modifiés ; vérifier l'absence de secrets ; exécuter les tests ; créer les commits ; pousser vers la branche distante ; vérifier le SHA distant ; créer ou actualiser la Pull Request ; vérifier les résultats GitHub Actions ; publier rapports et preuves ; actualiser le tracker des 42 lots. Ne pas attendre la fin des 42 lots. Respecter les protections de `main` et les autorisations de merge existantes. Préserver les PRs et branches d'autres agents ; ne pas merger sans décision du mainteneur.
+
+### Nettoyage local automatique
+À la fin de chaque mission, supprimer la copie locale temporaire uniquement après vérification de toutes les conditions : push réussi ; commits présents sur GitHub ; SHA local et distant identiques ; aucun fichier modifié non sauvegardé ; aucun fichier important non suivi ; rapports publiés ; aucun processus actif utilisant le dossier ; aucun autre agent utilisant ce dossier ; dossier exclusivement attribué à la mission ; aucun lien symbolique/jonction vers un autre dossier. Quitter le dossier avant suppression. Supprimer uniquement le clone temporaire de la mission, son `node_modules`, ses fichiers de compilation temporaires, ses caches propres et ses fichiers de test temporaires devenus inutiles. Ne jamais supprimer : fichiers personnels, autres projets, configurations globales, installations NPM globales, credentials GitHub, clés API, configurations MCP, fichiers locaux préexistants, branches distantes, données nécessaires à la reprise. Si une seule condition n'est pas satisfaite, ne pas supprimer et documenter le blocage.
+
+### Rapport obligatoire de nettoyage
+Branche GitHub ; SHA local ; SHA distant ; URL de la Pull Request ; résultat CI ; chemin du dossier temporaire ; taille avant suppression ; espace disque libéré ; confirmation de suppression vérifiée ; confirmation qu'aucun travail n'a été perdu. Statuts autorisés : `PUSH : PASS/FAIL`, `REMOTE VERIFICATION : PASS/FAIL`, `LOCAL CLEANUP : PASS/BLOCKED/NOT REQUIRED`. Ne jamais déclarer une suppression réussie sans vérifier que le dossier n'existe plus.
