@@ -28,8 +28,10 @@ function buildTools(values) {
 
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 try {
-  const { values, positionals } = parseArgs({ options: { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' }, provider: { type: 'string' }, model: { type: 'string' }, workspace: { type: 'string' }, 'git-executable': {type:'string'}, 'checkpoint-db': {type:'string'}, checkpoint: {type:'string'}, 'expected-hash': {type:'string'}, 'allow-terminal': {type:'boolean'}, 'allow-write': {type:'boolean'}, 'allow-read': { type: 'boolean' }, 'allow-browser': {type:'boolean'}, 'allow-mcp': {type:'boolean'}, 'mcp-executable': {type:'string'}, 'mcp-args': {type:'string'}, image: {type:'string'}, 'allow-image': {type:'boolean'}, 'rates-file': {type:'string'}, 'quota-db': {type:'string'}, 'quota-id': {type:'string'}, 'reserve-tokens': {type:'string'}, 'audit-db': {type:'string'}, 'usage-db': {type:'string'}, 'usage-scope': {type:'string'}, session: {type:'string'}, 'session-db': {type:'string'}, 'memory-db': {type:'string'}, 'allow-memory': {type:'boolean'}, 'initial-context': {type:'boolean'}, 'mission-db': {type:'string'}, repo: {type:'string'} }, allowPositionals: true });
-  const wantsInterface=!values.help&&!values.version&&(positionals[0]==='tui'||(!positionals.length&&process.stdin.isTTY&&process.stdout.isTTY));
+  const { values, positionals } = parseArgs({ options: { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' }, provider: { type: 'string' }, model: { type: 'string' }, workspace: { type: 'string' }, 'git-executable': {type:'string'}, 'checkpoint-db': {type:'string'}, checkpoint: {type:'string'}, 'expected-hash': {type:'string'}, 'allow-terminal': {type:'boolean'}, 'allow-write': {type:'boolean'}, 'allow-read': { type: 'boolean' }, 'allow-browser': {type:'boolean'}, 'allow-mcp': {type:'boolean'}, 'mcp-executable': {type:'string'}, 'mcp-args': {type:'string'}, image: {type:'string'}, 'allow-image': {type:'boolean'}, 'rates-file': {type:'string'}, 'quota-db': {type:'string'}, 'quota-id': {type:'string'}, 'reserve-tokens': {type:'string'}, 'audit-db': {type:'string'}, 'usage-db': {type:'string'}, 'usage-scope': {type:'string'}, session: {type:'string'}, 'session-db': {type:'string'}, 'memory-db': {type:'string'}, 'allow-memory': {type:'boolean'}, 'initial-context': {type:'boolean'}, 'mission-db': {type:'string'}, repo: {type:'string'}, json: {type:'boolean'}, headless: {type:'boolean'} }, allowPositionals: true });
+const output = (v) => values.json ? console.log(JSON.stringify(v)) : console.log(String(v));
+const outputRaw = (v) => values.json ? process.stdout.write(JSON.stringify(v)) : process.stdout.write(String(v));
+  const wantsInterface=!values.help&&!values.version&&!values.headless&&(positionals[0]==='tui'||(!positionals.length&&process.stdin.isTTY&&process.stdout.isTTY));
   if(wantsInterface||(!values.help&&!values.version&&['ask','chat','code','inspect','team','config'].includes(positionals[0]))){
     const {loadConfig}=await import('../src/config.mjs');
     const overrides=Object.fromEntries(['provider','model'].filter(k=>values[k]!==undefined).map(k=>[k,values[k]]));
@@ -308,16 +310,25 @@ try {
       }else await chat({request:trackedRequest,tui:isTui,provider:values.provider,model:values.model,session:sessionArg?.session});
     }finally{sessionArg?.store.close();}
   }
-  else if (positionals[0] === 'ask' && positionals.length === 2) {
+  else if (positionals[0] === 'ask') {
     const controller = new AbortController();
     const cancel = () => controller.abort();
     process.once('SIGINT', cancel);
     try {
       if(Boolean(values['usage-db'])!==Boolean(values['usage-scope']))throw Error('Provide both usage options');
+      let prompt = positionals[1];
+      if (prompt === undefined || prompt === '-') {
+        if (!process.stdin.isTTY) {
+          const chunks = [];
+          for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+          prompt = Buffer.concat(chunks).toString('utf8');
+        } else throw Error('Usage: witflag ask --provider NAME --model ID "prompt" (or pipe prompt to stdin)');
+      }
+      if (typeof prompt !== 'string' || !prompt.trim()) throw Error('Prompt is required');
       const images=values.image?[await (await import('../src/image.mjs')).loadImage(values.image)]:undefined;
-      const usage=await trackedRequest({images,provider: values.provider, model: values.model, prompt: positionals[1], signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]), onText: text => process.stdout.write(text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ''))});
-
+      const usage=await trackedRequest({images,provider: values.provider, model: values.model, prompt, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]), onText: text => process.stdout.write(text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ''))});
       process.stdout.write('\n');
+      if (values.json) output({ok:true,provider:values.provider,model:values.model,usage});
     } catch (error) { const detail = error instanceof ProviderFailure && Number.isInteger(error.status) ? ` (HTTP ${error.status}: ${error.kind})` : ''; console.error(`Provider request failed${detail} or cancelled. Check provider, model and API key.`); process.exitCode = controller.signal.aborted ? 130 : 1; }
     finally { process.removeListener('SIGINT', cancel); }
   }
