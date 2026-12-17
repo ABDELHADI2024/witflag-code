@@ -4,12 +4,12 @@ import {Ajv} from "ajv";
 import {ToolRegistry} from "../../extensions/src/index.ts";
 export interface RemoteTool {name:string;description?:string;inputSchema:object}
 export interface McpPort {listTools():Promise<readonly RemoteTool[]>;callTool(name:string,args:Record<string,unknown>,signal:AbortSignal):Promise<unknown>;close():Promise<void>}
-export async function connectTransport(transport:Transport):Promise<McpPort>{
+export async function connectTransport(transport:Transport,signal?:AbortSignal,timeout=10000):Promise<McpPort>{
  const client=new Client({name:"witflag-code",version:"0.0.1"});
- try{await client.connect(transport,{timeout:10000});}catch(e){await client.close();throw e;}
+ try{await client.connect(transport,{timeout,signal});}catch(e){await client.close();throw e;}
  return {
-  async listTools(){const result=await client.listTools(undefined,{timeout:10000});if(result.nextCursor)throw Error("Paginated discovery not supported");return result.tools;},
-  async callTool(name,args,signal){return client.callTool({name,arguments:args},undefined,{signal,timeout:15000});},
+  async listTools(listSignal?:AbortSignal){return listPages(async cursor=>client.listTools(cursor?{cursor}:undefined,{timeout,signal:listSignal}));},
+  async callTool(name,args,signal){return client.callTool({name,arguments:args},undefined,{signal,timeout:Math.min(timeout,15000)});},
   async close(){await client.close();}
  };
 }
@@ -30,4 +30,22 @@ export async function registerServer(registry:ToolRegistry,id:string,port:McpPor
  try{for(const e of entries)registry.register({id:source+"."+e.name,source,description:e.description,permission:"mcp.call"},input=>!!input&&typeof input==="object"&&!Array.isArray(input)&&JSON.stringify(input).length<=32000&&!!e.validate(input),async(input,signal)=>port.callTool(e.name,input as Record<string,unknown>,signal));}
  catch(e){registry.disable(source);throw e;}
  return {source,async disconnect(){registry.disable(source);await port.close();}};
+}
+
+export async function listPages(page:(cursor?:string)=>Promise<{tools:readonly RemoteTool[],nextCursor?:string}>){
+ const tools:RemoteTool[]=[], seen=new Set<string>(), names=new Set<string>();
+ let cursor:string|undefined;
+ for(let i=0;i<20;i++){
+   const result=await page(cursor);
+   for(const t of result.tools){
+     if(names.has(t.name)||tools.length>=500)throw Error("Duplicate or excessive tools");
+     names.add(t.name);
+     tools.push(t);
+   }
+   cursor=result.nextCursor;
+   if(!cursor)return tools;
+   if(cursor.length>4096||seen.has(cursor))throw Error("Invalid discovery cursor");
+   seen.add(cursor);
+ }
+ throw Error("Page limit exceeded");
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {confirmAction} from '../src/approval.mjs';
+import { isAbsolute } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { ask } from '../src/ask.mjs';
@@ -8,6 +9,23 @@ import { workspaceTools } from '../src/workspace.mjs';
 import { terminalDiagnostic } from '../src/terminal.mjs';
 import { inspectAgent } from '../src/agent.mjs';
 import { ProviderFailure } from '../../../packages/providers/src/availability.ts';
+function buildTools(values) {
+  const options = {
+    allowTerminal: values['allow-terminal'] === true,
+    allowBrowser: values['allow-browser'] === true,
+  };
+  if (values['allow-mcp']) {
+    const executable = values['mcp-executable'];
+    const args = JSON.parse(values['mcp-args'] ?? '[]');
+    if (!executable || !isAbsolute(executable) || !Array.isArray(args) ||
+        args.some(arg => typeof arg !== 'string')) {
+      throw Error('Explicit absolute MCP executable and JSON argument array required');
+    }
+    options.mcpProfile = { executable, args };
+  }
+  return options;
+}
+
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 try {
   const { values, positionals } = parseArgs({ options: { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' }, provider: { type: 'string' }, model: { type: 'string' }, workspace: { type: 'string' }, 'git-executable': {type:'string'}, 'checkpoint-db': {type:'string'}, checkpoint: {type:'string'}, 'expected-hash': {type:'string'}, 'allow-terminal': {type:'boolean'}, 'allow-write': {type:'boolean'}, 'allow-read': { type: 'boolean' }, 'allow-browser': {type:'boolean'}, 'allow-mcp': {type:'boolean'}, 'mcp-executable': {type:'string'}, 'mcp-args': {type:'string'}, image: {type:'string'}, 'allow-image': {type:'boolean'}, 'rates-file': {type:'string'}, 'quota-db': {type:'string'}, 'quota-id': {type:'string'}, 'reserve-tokens': {type:'string'}, 'audit-db': {type:'string'}, 'usage-db': {type:'string'}, 'usage-scope': {type:'string'}, session: {type:'string'}, 'session-db': {type:'string'}, 'memory-db': {type:'string'}, 'allow-memory': {type:'boolean'}, 'initial-context': {type:'boolean'}, 'mission-db': {type:'string'}, repo: {type:'string'} }, allowPositionals: true });
@@ -108,7 +126,7 @@ try {
   if(values['quota-db']&&positionals[0]!=='quota'&&(!Number.isSafeInteger(Number(values['reserve-tokens']))||Number(values['reserve-tokens'])<=0))throw Error('Positive reservation required');
   if(values.image&&(!values['allow-image']||positionals[0]!=='ask'))throw Error('Image requires ask and explicit --allow-image');
   if (values.version && !positionals.length) console.log(version);
-  else if (values.help || (!positionals.length && !wantsInterface) || (positionals.length === 1 && positionals[0] === 'help')) console.log('WITFLAG CLI\nUsage: witflag [--help | --version | doctor]\n  (no command, in a terminal) open the interface directly (saved provider/model from `witflag models set`, otherwise opens the model picker)\n  doctor   Check Node.js runtime\n  memory list|remember KEY VALUE|forget KEY --workspace PATH --memory-db PATH\n  code/inspect: --memory-db PATH --allow-memory (shares notes with provider)\n  providers list\n  models list|select --provider NAME\n  models set ID --provider NAME\n  auth login|logout PROVIDER\n  auth status\n  ask --provider NAME --model ID "prompt"\n  tui --provider NAME --model ID [--workspace PATH --allow-read --allow-write] (full-screen interface: /help, /login PROVIDER masked, /code TASK with in-interface diff approval)\n  chat --provider NAME --model ID [--session ID --session-db PATH]\n  files list|read|search|propose|create|replace|restore [args] --workspace PATH\n  usage summary --usage-db PATH --usage-scope ID\n  quota init START_ISO END_ISO MAX_TOKENS --quota-db PATH --quota-id ID\n  quota status --quota-db PATH --quota-id ID\n  sessions list --session-db PATH\n  audit list --audit-db PATH\n  mission list|latest --workspace PATH --mission-db PATH\n  mission show ID --workspace PATH --mission-db PATH\n  mission cancel ID --workspace PATH --mission-db PATH --allow-write\n  github status --repo OWNER/NAME --allow-read\n  github pr list --repo OWNER/NAME --allow-read\n  github pr view NUMBER --repo OWNER/NAME --allow-read\n  github pr comment NUMBER TEXT --repo OWNER/NAME --allow-write\n  git status|diff|log --workspace PATH --git-executable PATH --allow-read\n  git checkpoint|checkpoints --workspace PATH --git-executable PATH --checkpoint-db PATH --allow-read\n  git commit MESSAGE --workspace PATH --git-executable PATH --allow-read --allow-write\n  git restore FILE --workspace PATH --git-executable PATH --checkpoint-db PATH --checkpoint ID --expected-hash SHA256 --allow-read --allow-write\n  terminal doctor --workspace PATH\n  terminal run EXECUTABLE [args...] --workspace PATH --allow-terminal\n  browser inspect URL --allow-browser\n  team review|plan GOAL --allow-read --workspace PATH --provider NAME --model ID\n  mcp list EXECUTABLE [args...] --allow-mcp\n  mcp call TOOL JSON EXECUTABLE [args...] --allow-mcp\n  code GOAL --allow-read --allow-write --workspace PATH --provider NAME --model ID\n  inspect --allow-read --workspace PATH --provider NAME --model ID "goal"');
+  else if (values.help || (!positionals.length && !wantsInterface) || (positionals.length === 1 && positionals[0] === 'help')) console.log('WITFLAG CLI\nUsage: witflag [--help | --version | doctor]\n  (no command, in a terminal) open the interface directly (saved provider/model from `witflag models set`, otherwise opens the model picker)\n  doctor   Check Node.js runtime\n  memory list|remember KEY VALUE|forget KEY --workspace PATH --memory-db PATH\n  code/inspect: --memory-db PATH --allow-memory (shares notes with provider)\n  providers list\n  models list|select --provider NAME\n  models set ID --provider NAME\n  auth login|logout PROVIDER\n  auth status\n  ask --provider NAME --model ID "prompt"\n  tui --provider NAME --model ID [--workspace PATH --allow-read --allow-write] (full-screen interface: /help, /login PROVIDER masked, /code TASK with in-interface diff approval)\n  chat --provider NAME --model ID [--session ID --session-db PATH]\n  files list|read|search|propose|create|replace|restore [args] --workspace PATH\n  usage summary --usage-db PATH --usage-scope ID\n  quota init START_ISO END_ISO MAX_TOKENS --quota-db PATH --quota-id ID\n  quota status --quota-db PATH --quota-id ID\n  sessions list --session-db PATH\n  audit list --audit-db PATH\n  mission list|latest --workspace PATH --mission-db PATH\n  mission show ID --workspace PATH --mission-db PATH\n  mission cancel ID --workspace PATH --mission-db PATH --allow-write\n  github status --repo OWNER/NAME --allow-read\n  github pr list --repo OWNER/NAME --allow-read\n  github pr view NUMBER --repo OWNER/NAME --allow-read\n  github pr comment NUMBER TEXT --repo OWNER/NAME --allow-write\n  git status|diff|log --workspace PATH --git-executable PATH --allow-read\n  git checkpoint|checkpoints --workspace PATH --git-executable PATH --checkpoint-db PATH --allow-read\n  git commit MESSAGE --workspace PATH --git-executable PATH --allow-read --allow-write\n  git restore FILE --workspace PATH --git-executable PATH --checkpoint-db PATH --checkpoint ID --expected-hash SHA256 --allow-read --allow-write\n  terminal doctor --workspace PATH\n  terminal run EXECUTABLE [args...] --workspace PATH --allow-terminal\n  browser inspect URL --allow-browser\n  team review|plan GOAL --allow-read --workspace PATH --provider NAME --model ID\n  mcp list EXECUTABLE [args...] --allow-mcp\n  mcp call TOOL JSON EXECUTABLE [args...] --allow-mcp\n  Build tools (tui or code): [--allow-terminal] [--allow-browser] [--allow-mcp --mcp-executable PATH --mcp-args JSON]\n  code GOAL --allow-read --allow-write --workspace PATH --provider NAME --model ID\n  inspect --allow-read --workspace PATH --provider NAME --model ID "goal"');
   else if (positionals.length === 1 && positionals[0] === 'doctor') { const [major, minor] = process.versions.node.split('.').map(Number); const ok = major > 22 || (major === 22 && minor >= 18); console.log(`Node.js ${process.versions.node}: ${ok ? 'PASS' : 'FAIL'}`); process.exitCode = ok ? 0 : 1; }
   else if(positionals[0]==='git'&&['checkpoint','checkpoints'].includes(positionals[1])){
     if(positionals.length!==2||!values.workspace||!values['git-executable']||!values['allow-read']||!values['checkpoint-db'])throw Error('Git checkpoint requires workspace, executable, read consent and checkpoint database');
@@ -145,9 +163,15 @@ try {
     const {inspectGit}=await import('../src/git.mjs');
     console.log(JSON.stringify(await auditedOperation('native.git.'+positionals[1],()=>inspectGit(values.workspace,values['git-executable'],{action:positionals[1]})),null,2));
   }
-  else if(positionals[0]==='sessions'&&positionals[1]==='list'&&positionals.length===2){
+  else if(positionals[0]==='sessions'&&positionals[1]==='import-legacy'&&positionals.length===3){
+    if(!values['session-db']||!values.workspace)throw Error('Explicit workspace and session database required');
+    const {openSessions}=await import('../src/sessions.mjs');
+    const store=openSessions(values['session-db'],values.workspace);
+    try{store.importLegacy(positionals[2]);console.log('Session imported');}finally{store.close();}
+  }
+  else if(positionals[0]==='sessions'&&['list','list-legacy'].includes(positionals[1])&&positionals.length===2){
     if(!values['session-db'])throw Error('Session database required');
-    const {openSessions}=await import('../src/sessions.mjs');const store=openSessions(values['session-db']);try{console.log(JSON.stringify(store.list(),null,2));}finally{store.close();}
+    const {openSessions}=await import('../src/sessions.mjs');const store=openSessions(values['session-db'],positionals[1]==='list-legacy'?undefined:values.workspace??process.cwd());try{console.log(JSON.stringify(store.list(),null,2));}finally{store.close();}
   }
   else if(positionals[0]==='mission'){
     if(!values.workspace||!values['mission-db'])throw Error('Mission requires workspace and mission database');
@@ -214,13 +238,12 @@ try {
   }
   else if(positionals[0]==='code' && positionals.length===2){
     if(!values.workspace||!values['allow-read']||!values['allow-write']||!process.stdin.isTTY||!process.stdout.isTTY)throw Error('Code requires interactive terminal, workspace, read and write approval flags');
-    const mcpProfile=values['allow-mcp']?{executable:values['mcp-executable'],args:JSON.parse(values['mcp-args']??'[]')}:undefined;
-    if(mcpProfile&&(!mcpProfile.executable||!Array.isArray(mcpProfile.args)))throw Error('Explicit MCP executable and JSON argument array required');
+    const { allowTerminal, allowBrowser, mcpProfile } = buildTools(values);
     const {createInterface}=await import('node:readline/promises');
     const rl=createInterface({input:process.stdin,output:process.stdout});
     const controller=new AbortController();const cancel=()=>controller.abort();rl.on('SIGINT',cancel);process.once('SIGINT',cancel);
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(120000)]);
-    try{const result=await auditedInspect({request:trackedRequest,workspace:values.workspace,provider:values.provider,model:values.model,goal:positionals[1],signal,onActivity:e=>process.stderr.write('[agent] '+JSON.stringify(e)+'\n'),onText:t=>console.log(JSON.stringify(t)),mcpProfile,approveMcp:mcpProfile?async p=>{console.log(JSON.stringify(p,null,2));return await confirmAction(rl,'Run MCP tool and send result to provider?',{signal});}:undefined,approveBrowser:values['allow-browser']?async p=>{console.log(JSON.stringify(p));return await confirmAction(rl,'Read this URL and send page text to the provider?',{signal});}:undefined,approveCreate:async p=>{console.log(JSON.stringify(p,null,2));return await confirmAction(rl,'Create this file?',{signal});},approveTerminal:values['allow-terminal']?async p=>{console.log(JSON.stringify(p,null,2));return await confirmAction(rl,'Run this command with your local privileges?',{signal});}:undefined,approveEdit:async p=>{const {renderDiff}=await import('../src/diff.mjs');console.log(renderDiff(p));return await confirmAction(rl,'Apply this exact edit?',{signal});}});console.log(JSON.stringify(result));}finally{rl.close();process.removeListener('SIGINT',cancel);}
+    try{const result=await auditedInspect({request:trackedRequest,workspace:values.workspace,provider:values.provider,model:values.model,goal:positionals[1],signal,onActivity:e=>process.stderr.write('[agent] '+JSON.stringify(e)+'\n'),onText:t=>console.log(JSON.stringify(t)),mcpProfile,approveMcp:mcpProfile?async p=>{console.log(JSON.stringify(p,null,2));return await confirmAction(rl,'Run MCP tool and send result to provider?',{signal});}:undefined,approveBrowser:allowBrowser?async p=>{console.log(JSON.stringify(p));return await confirmAction(rl,'Read this URL and send page text to the provider?',{signal});}:undefined,approveCreate:async p=>{console.log(JSON.stringify(p,null,2));return await confirmAction(rl,'Create this file?',{signal});},approveTerminal:allowTerminal?async p=>{console.log(JSON.stringify(p,null,2));return await confirmAction(rl,'Run this command with your local privileges?',{signal});}:undefined,approveEdit:async p=>{const {renderDiff}=await import('../src/diff.mjs');console.log(renderDiff(p));return await confirmAction(rl,'Apply this exact edit?',{signal});}});console.log(JSON.stringify(result));}finally{rl.close();process.removeListener('SIGINT',cancel);}
   }
   else if (positionals[0]==='inspect' && positionals.length===2) {
     if(!values['allow-read'] || !values.workspace) throw Error('Explicit --allow-read and --workspace required; file contents may be sent to the selected provider');
@@ -274,14 +297,14 @@ try {
     let sessionArg;
     if(values.session){
       const {openSessions}=await import('../src/sessions.mjs');
-      const store=openSessions(values['session-db']);
-      sessionArg={store,session:{id:values.session,list:()=>store.list(),loadById:id=>{const row=store.list().find(s=>s.id===id);if(!row)throw Error('Session not found');return store.load(row.id,row.provider,row.model);},load:()=>store.load(values.session,values.provider,values.model),save:h=>store.save(values.session,values.provider,values.model,h)}};
+      const store=openSessions(values['session-db'],values.workspace??process.cwd());
+      sessionArg={store,session:store.bind(values.session,values.provider,values.model)};
     }
     try{
       const isTui = positionals[0]==='tui' || !positionals.length;
       if(isTui&&process.stdin.isTTY&&process.stdout.isTTY){
         const {runInterface}=await import('../src/interface.mjs');
-        await runInterface({request:trackedRequest,provider:values.provider,model:values.model,workspace:values.workspace??process.cwd(),allowRead:values['allow-read']===true,allowWrite:values['allow-write']===true,session:sessionArg?.session,agent:opts=>auditedInspect({...opts,request:trackedRequest}),onModelSelected:async(p,m)=>{try{const {saveModel}=await import('../src/config.mjs');await saveModel(p,m);}catch{}}});
+        await runInterface({...buildTools(values),request:trackedRequest,provider:values.provider,model:values.model,workspace:values.workspace??process.cwd(),allowRead:values['allow-read']===true,allowWrite:values['allow-write']===true,session:sessionArg?.session,agent:opts=>auditedInspect({...opts,request:trackedRequest}),onModelSelected:async(p,m)=>{try{const {saveModel}=await import('../src/config.mjs');await saveModel(p,m);}catch{}}});
       }else await chat({request:trackedRequest,tui:isTui,provider:values.provider,model:values.model,session:sessionArg?.session});
     }finally{sessionArg?.store.close();}
   }

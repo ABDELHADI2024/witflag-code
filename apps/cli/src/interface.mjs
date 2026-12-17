@@ -1,3 +1,4 @@
+import {createHub} from './mcp-hub.mjs';
 // Full-screen terminal interface for Witflag Code, modeled on OpenCode's
 // TUI (MIT-licensed, github.com/anomalyco/opencode): fixed header/logo and
 // status, scrolling message area with live streaming, bordered prompt box,
@@ -20,7 +21,7 @@
 import { ProviderFailure } from '../../../packages/providers/src/availability.ts';
 import { ask } from './ask.mjs';
 import { inspectAgent } from './agent.mjs';
-import { fitContext } from './context-budget.mjs';
+import { prepareContext, budgetLine } from './context-budget.mjs';
 import { listModels } from './models.mjs';
 import { providerCatalog } from './provider-catalog.mjs';
 import { renderDiff } from './diff.mjs';
@@ -85,7 +86,18 @@ export function wrapText(text, width) {
   return lines;
 }
 
+const WORK_MODES = {
+  '/chat': { label: 'Chat', hint: 'conversation without workspace tools' },
+  '/plan': { label: 'Plan', hint: 'inspect and plan (read only)',
+    instruction: 'Inspect the workspace and propose ordered steps and tests. Do not edit files.' },
+  '/review': { label: 'Review', hint: 'inspect for defects (read only)',
+    instruction: 'Review the requested code. Report defects with file references, impact and regression tests. Do not edit files.' },
+  '/build': { label: 'Build', hint: 'edit with approval', write: true }
+};
+
 const HELP = [
+  ...Object.entries(WORK_MODES).map(([command, mode]) => command + ' [task] — ' + mode.hint),
+  '/build --plan    use the last plan, with fresh approvals',
   'ctrl+p           command palette (arrows + Enter, Esc closes)',
   'ctrl+b           toggle session sidebar',
   '/help            show this help',
@@ -97,7 +109,10 @@ const HELP = [
   '/login PROVIDER  store an API key (masked input)',
   '/connect [PROVIDER] connect a provider: masked key, live test, then /models',
   '/code TASK       run the coding agent on the workspace (diff approval in-interface)',
-  '/sessions        reopen a saved session (same provider/model)',
+  '/mcp             connect and manage MCP servers',
+  '/compact         summarize older turns locally and show the budget',
+  '/sessions [text] search saved sessions in this project',
+  '/resume [id]     reopen session without replaying actions',
   '/sidebar         toggle the session sidebar',
   '/clear           clear conversation',
   '/exit            quit (Ctrl-C twice also quits)',
@@ -109,8 +124,12 @@ const PALETTE = [
   { label: '/models', hint: 'select model', run: 'submit:/models' },
   { label: '/model …', hint: 'switch model by id', run: 'prefill:/model ' },
   { label: '/connect', hint: 'connect provider + API key', run: 'submit:/connect' },
+  ...Object.entries(WORK_MODES).map(([label, mode]) => ({ label, hint: mode.hint, run: 'submit:' + label })),
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
+  { label: '/mcp', hint: 'MCP Marketplace', run: 'submit:/mcp' },
+  { label: '/compact', hint: 'summarize older turns', run: 'submit:/compact' },
+  { label: '/resume', hint: 'resume a saved session', run: 'submit:/resume' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
   { label: '/sidebar', hint: 'toggle session sidebar (ctrl+b)', run: 'submit:/sidebar' },
   { label: '/clear', hint: 'clear conversation', run: 'submit:/clear' },
@@ -121,6 +140,7 @@ const SIDEBAR_WIDTH = 26;
 
 export async function runInterface({
   provider, model, workspace, allowRead = false, allowWrite = false,
+  allowTerminal = false, allowBrowser = false, mcpProfile,
   session, listSessions: listSessionsHook, loadSession: loadSessionHook,
   input = process.stdin, output = process.stdout,
   request = ask, discover = listModels, agent = inspectAgent,
@@ -136,6 +156,12 @@ export async function runInterface({
     throw Error('Valid --provider and --model required');
   if (!input.isTTY || !output.isTTY) throw Error('Interactive terminal required');
 
+  const mcpHub=createHub();
+  const startup=new AbortController();
+  let actionIndex=0;
+  const selectedAction=card=>card.actions[actionIndex%card.actions.length];
+  let workMode = '/chat';
+  let savedPlan = null;
   const state = {
     provider, model, workspace: workspace || null,
     messages: [], input: '', cursor: 0, historyNav: [], histIdx: -1,
@@ -147,11 +173,13 @@ export async function runInterface({
     diffPanel: null, // {path, lines, scroll} while an approval is pending
   };
   const providerLabel = () => state.provider ?? 'select a provider';
+  let compact = null;
   let history = [];
-  try { history = session ? session.load() : []; } catch { history = []; }
+  if (session) history = session.load();
   const sessionFixed = Boolean(session);
-  const sessionLabel = sessionFixed ? (session.id ?? 'persistent') : null;
+  let sessionLabel = sessionFixed ? (session.id ?? 'persistent') : null;
   const loadHistoryInto = h => {
+    savedPlan = null;
     history = Array.isArray(h) ? h : [];
     state.turns = Math.floor(history.length / 2);
     state.messages = [];
@@ -160,7 +188,26 @@ export async function runInterface({
       if (history[i + 1]?.role === 'assistant') state.messages.push({ role: 'assistant', text: clear(history[i + 1].content ?? '') });
     }
   };
-  loadHistoryInto(history);
+  function restore(h) {
+    const meta = session?.meta ?? {};
+    loadHistoryInto(h);
+    compact = meta.compact ?? null;
+    state.historyNav = []; state.histIdx = -1;
+    state.files = new Map(meta.files ?? []);
+    sessionLabel = session?.id ?? sessionLabel;
+    workMode = Object.hasOwn(WORK_MODES, meta.mode) ? meta.mode : '/chat';
+    savedPlan = meta.plan ?? null;
+    if (h.length || meta.pending) state.homeDismissed = true;
+    if (meta.pending) state.messages.push({role:'system', text:clear('Interrupted ' + meta.pending.mode + ' (not replayed): ' + meta.pending.goal)});
+  }
+  function checkpoint(pending = null) {
+    return { compact, mode:workMode, plan:savedPlan, files:[...state.files].filter(([,v]) => v === 'modified'), pending };
+  }
+  function persist(next, pending = null) {
+    try { session?.save(next, checkpoint(pending)); }
+    catch (e) { say('error', 'Session not saved. Check storage or /resume before continuing.'); throw e; }
+  }
+  restore(history);
   const refreshSavedSessions = () => {
     if (!listSessions) { state.savedSessions = []; return state.savedSessions; }
     try { state.savedSessions = listSessions() ?? []; }
@@ -174,6 +221,12 @@ export async function runInterface({
   const filteredPicker = () => {
     const all = state.mode === 'palette' ? PALETTE.map(p => p.label) : (state.picker ?? []);
     const q = state.filter.trim().toLowerCase();
+    if(state.mode==='picker'&&state.pickerType==='mcp'){
+      return all.filter(key=>{
+        const c=state.pickerEntries.get(key);
+        return [key,c.category,c.description,c.status,c.target,c.star?'favorite':'',c.hint?'recommended':''].join(' ').toLowerCase().includes(q);
+      });
+    }
     return q ? all.filter(x => x.toLowerCase().includes(q)) : all;
   };
 
@@ -243,18 +296,40 @@ export async function runInterface({
   function diffPanelLines(width, bodyRows) {
     const panel = state.diffPanel;
     if (!panel) return [];
-    const lines = [paintHex(`Diff · ${terminalText(panel.path)}`, THEME.primary)];
+    const title = panel.tool ? panel.path : 'Diff · ' + panel.path;
+    const lines = [paintHex(terminalText(title), THEME.primary)];
+    const rows = panel.tool ? panel.lines.flatMap(line => wrapText(terminalText(line), width)) : panel.lines;
     const view = Math.max(1, bodyRows - 2);
-    const maxScroll = Math.max(0, panel.lines.length - view);
+    const maxScroll = Math.max(0, rows.length - view);
     panel.scroll = Math.min(Math.max(0, panel.scroll), maxScroll);
-    for (const l of panel.lines.slice(panel.scroll, panel.scroll + view)) {
+    for (const l of rows.slice(panel.scroll, panel.scroll + view)) {
       lines.push(paintHex(truncateVisible(terminalText(l), Math.max(1, width)), l.startsWith('+') ? THEME.success : l.startsWith('-') ? THEME.error : THEME.warning));
     }
-    if (panel.lines.length > view) lines.push(paintHex(`↑↓ scroll ${panel.scroll + 1}–${Math.min(panel.lines.length, panel.scroll + view)}/${panel.lines.length}`, THEME.muted));
+    if (rows.length > view) lines.push(paintHex(`↑↓ scroll ${panel.scroll + 1}–${Math.min(rows.length, panel.scroll + view)}/${rows.length}`, THEME.muted));
     return lines;
   }
 
+  function marketplace(width,rows){
+    const keys=filteredPicker(),card=state.pickerEntries.get(keys[state.pickerIdx]);
+    const w=Math.max(10,Math.min(76,width-2));
+    const line=(s,color=THEME.text)=>paintHex(terminalText(s).slice(0,w),color);
+    const out=[line('MCP Marketplace · '+keys.length+(keys.length===1?' service':' services'),THEME.primary),
+      line('Find › '+(state.filter||'Name, category or task'),THEME.secondary)];
+    const n=Math.max(1,rows-7),start=Math.max(0,state.pickerIdx-n+1);
+    for(const key of keys.slice(start,start+n)){
+      const c=state.pickerEntries.get(key),active=c===card;
+      out.push(line((active?'▶ ':'  ')+(c.star?'★ ':c.hint?'◆ ':'  ')+c.badge+'  '+key.padEnd(15)+' '+c.category.padEnd(10)+' '+c.status+(c.auto?' auto':''),active?THEME.primary:THEME.text));
+    }
+    if(!card)return [...out,line('No matches · Ctrl+F search public registry',THEME.muted)];
+    const labels={check:'diagnose',star:'add favorite',unstar:'remove favorite',remember:'enable startup',forget:'disable startup',off:'disconnect',login:'sign in',tools:'list tools',connect:card.status==='install'?'install':'connect'};
+    out.push(line('─'.repeat(w),THEME.border),line(card.description),
+      line((card.hint?'◆ '+card.hint+' · ':'')+card.target,THEME.muted),line('Enter '+labels[selectedAction(card)]+' · Tab change action · Esc close',THEME.primary),
+      line('↑↓ choose · Ctrl+F search public registry',THEME.muted));
+    return out.slice(-rows);
+  }
+
   function dialogLines(width, bodyRows) {
+    if(state.pickerType==='mcp')return marketplace(width,bodyRows);
     const isPalette = state.mode === 'palette';
     const isSessions = state.mode === 'picker' && state.pickerType === 'session';
     const isProvider = state.mode === 'picker' && (state.pickerType === 'provider' || state.pickerType === 'connect');
@@ -303,7 +378,7 @@ export async function runInterface({
     const { rows, cols } = size();
     const bodyRows = Math.max(1, rows - 6);
     const logo = paintHex('WITFLAG', THEME.primary) + paintHex(' CODE', THEME.muted);
-    const header = `${paintHex('█', THEME.primary)} ${logo}  ${paintHex(`${providerLabel()}/${state.model ?? 'select a model'}`, THEME.secondary)}`
+    const header = `${paintHex('█', THEME.primary)} ${logo} ${WORK_MODES[workMode].label}  ${paintHex(`${providerLabel()}/${state.model ?? 'select a model'}`, THEME.secondary)}`
       + (state.workspace ? paint(` · ${terminalText(shortWorkspace(state.workspace))}`, DIM) : '')
       + paint(` · ${sessionFixed ? `session ${terminalText(String(sessionLabel))}` : 'temporary'} · turns ${state.turns}`, DIM);
     const status = paintHex(state.busy ? '◌ ' : '●', state.busy ? THEME.warning : THEME.success) + ' ' + terminalText(state.status);
@@ -319,7 +394,7 @@ export async function runInterface({
     } else if (state.mode === 'approve' && state.diffPanel) {
       area = diffPanelLines(mainCols, bodyRows - 1);
       while (area.length < bodyRows - 1) area.push('');
-      area.push(paintHex('Apply this edit?  [y] approve · [N] refuse · ↑↓ scroll', THEME.primary));
+      area.push(paintHex(state.diffPanel.question + '  [y] approve · [N] refuse · ↑↓ scroll', THEME.primary));
     } else if (isHome) {
       const home = homeLines();
       const topPad = Math.max(0, Math.floor(bodyRows / 3));
@@ -332,7 +407,7 @@ export async function runInterface({
       const lines = messageLines(mainCols);
       area = lines.slice(-bodyRows);
       while (area.length < bodyRows) area.push('');
-      if (state.mode === 'approve') area[bodyRows - 1] = paintHex('Apply this edit?  [y] approve · [N] refuse', THEME.primary);
+      if (state.mode === 'approve') area[bodyRows - 1] = paintHex(state.diffPanel.question + '  [y] approve · [N] refuse', THEME.primary);
     }
     if (sidebarVisible) {
       const side = sidebarLines(SIDEBAR_WIDTH, bodyRows);
@@ -386,6 +461,9 @@ export async function runInterface({
   const finish = () => {
     if (state.quit) return;
     state.quit = true;
+    startup.abort();
+    state.active?.abort();
+    if (state.pendingApprove) settleApproval(false);
     input.removeListener('data', onData);
     input.removeListener('end', finish);
     if (input === process.stdin) input.pause();
@@ -399,8 +477,12 @@ export async function runInterface({
     state.homeDismissed = true;
     const filePath = path ? String(path) : null;
     if (filePath && state.files.get(filePath) !== 'modified') state.files.set(filePath, 'proposed');
-    state.diffPanel = { path: filePath ?? label, lines: String(renderText).split('\n'), scroll: 0 };
-    say('diff', renderText);
+    const tool = !filePath;
+    state.diffPanel = {
+      tool, path: filePath ?? label, question: tool ? label : 'Apply this edit?',
+      lines: String(renderText).split('\n'), scroll: 0
+    };
+    if (!tool) say('diff', renderText);
     state.mode = 'approve';
     state.pendingApprove = { resolve, label, path: filePath };
     state.status = 'Waiting for approval…';
@@ -412,10 +494,7 @@ export async function runInterface({
     state.pendingApprove = null;
     state.mode = 'input';
     state.diffPanel = null;
-    if (p.path) {
-      if (approved) state.files.set(p.path, 'modified');
-      else if (state.files.get(p.path) === 'proposed') state.files.delete(p.path);
-    }
+    if (p.path && state.files.get(p.path) === 'proposed') state.files.delete(p.path);
     p.resolve(approved);
   };
 
@@ -437,7 +516,14 @@ export async function runInterface({
     updateProgress();
     const progress = setInterval(updateProgress, 1000);
     try {
-      const fitted = fitContext({ prompt: text, history, maxBytes: 1048576 });
+      if (session?.meta) persist(history, {mode:'/chat',goal:text});
+      const fitted = prepareContext({provider:state.provider,model:state.model,prompt:text,history,
+        force:Boolean(compact?.manual),signal:controller.signal});
+      if (fitted.summary) {
+        compact = {...fitted.summary,manual:Boolean(compact?.manual)};
+        if (session?.meta) persist(history,{mode:'/chat',goal:text});
+        say('system',budgetLine(fitted));
+      }
       const usage = await request({
         provider: state.provider, model: state.model, prompt: text, history: fitted.history,
         signal: AbortSignal.any([controller.signal, deadline]),
@@ -446,7 +532,7 @@ export async function runInterface({
       const finalText = msg.text || '(empty response)';
       const next = [...history, { role: 'user', content: text }, { role: 'assistant', content: finalText }].slice(-126);
       while (next.length > 2 && Buffer.byteLength(JSON.stringify(next)) > 2097152) next.splice(0, 2);
-      if (session) session.save(next);
+      persist(next);
       refreshSavedSessions();
       history = next; state.turns = Math.floor(history.length / 2); state.inferenceOk = true; state.connectionValidated = true;
       if (usage) say('system', `Tokens: ${usage.inputTokens} in / ${usage.outputTokens} out`);
@@ -462,42 +548,108 @@ export async function runInterface({
     }
   }
 
-  async function runCode(goal) {
-    if (!state.workspace || !allowRead || !allowWrite) {
-      say('error', 'Code mode requires --workspace PATH --allow-read --allow-write on the tui command');
-      return;
-    }
-    state.busy = true; state.status = 'Agent working…';
+  function canUseMode(mode) {
+    if (mode === '/chat') return true;
+    const spec = WORK_MODES[mode];
+    if (state.workspace && allowRead && (!spec.write || allowWrite)) return true;
+    say('error', spec.label + ' requires --workspace PATH --allow-read' + (spec.write ? ' --allow-write' : ''));
+    return false;
+  }
+
+  async function runCode(goal, mode = '/build') {
+    const spec = WORK_MODES[mode];
+    if (!canUseMode(mode)) return;
+    if (mode === '/plan') savedPlan = null;
+    let planText = '';
+    state.busy = true; state.status = spec.label + ' working…';
     const controller = new AbortController();
     state.active = controller;
-    // Truthful reporting: inspectAgent ends with status 'draft' (its final
-    // turn was a text answer) whether or not edits were applied. The
-    // model's own final text may claim a change happened even after a
-    // refusal, so the interface summary below is based ONLY on the actual
-    // approval outcomes observed here, never on the model's narration.
+    // Approval grants permission. Only the executor can confirm a write.
     let applied = 0, refused = 0;
+    const counts = { run_terminal: 0, inspect_page: 0, call_mcp: 0 };
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]);
+    const cancelApproval = () => settleApproval(false);
+    signal.addEventListener('abort', cancelApproval, { once: true });
+    const confirmTool = (question, details) => {
+      signal.throwIfAborted();
+      const preview = JSON.stringify(details, (key, value) =>
+        /password|token|secret|api[_-]?key|authorization/i.test(key) ? '[masked]' : value, 2);
+      return requestApproval(question, 'Result sent to ' + state.provider + '\n' + preview);
+    };
     const decide = async (label, text, path) => {
       const ok = await requestApproval(label, text, path);
-      if (ok) applied++; else refused++;
+      if (!ok) refused++;
       return ok;
     };
     try {
-      const result = await agent({
-        workspace: state.workspace, provider: state.provider, model: state.model, goal,
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
-        request,
-        onActivity: e => { if (e?.phase && e.phase !== 'thinking') say('system', `[agent] ${clear(JSON.stringify(e))}`); state.status = `Agent · ${e?.phase ?? ''}`; render(); },
-        onText: t => say('assistant', t),
-        approveEdit: p => decide('edit', renderDiff(p), p.path),
-        approveCreate: p => decide('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`, p.path ?? p.name),
+      const pending = {mode, goal};
+      if (session?.meta) persist(history, pending);
+      let reply = '';
+      await agent({
+        workspace: state.workspace, provider: state.provider, model: state.model,
+        goal: spec.instruction ? spec.instruction + '\n' + goal : goal,
+        signal,
+        request: session?.meta && history.length ? opts => {
+          const fitted = prepareContext({...opts,history:[...history,...opts.history],force:Boolean(compact?.manual)});
+          if (fitted.summary) {
+            say('system',budgetLine(fitted));
+            compact = {...fitted.summary,manual:Boolean(compact?.manual)};
+            persist(history,pending);
+          }
+          return request({...opts,history:fitted.history});
+        } : request,
+        onActivity: e => {
+          if (e?.phase === 'tool-returned' && Object.hasOwn(counts, e.tool)) counts[e.tool]++;
+          if (e?.phase === 'write-confirmed') {
+            applied++;
+            state.files.set(e.path, 'modified');
+            if (session?.meta) persist(history, pending);
+          }
+          if (e?.phase && e.phase !== 'thinking') say('system', `[agent] ${clear(JSON.stringify(e))}`);
+          state.status = `Agent · ${e?.phase ?? ''}`;
+          render();
+        },
+        onText: t => {
+          reply += t;
+          if (mode === '/plan') planText += t;
+          say('assistant', t);
+        },
+        ...(spec.write ? {
+          approveTerminal: allowTerminal ? ({ executable, args }) =>
+            confirmTool('Run command?', { workspace: state.workspace, executable, args }) : undefined,
+          approveBrowser: allowBrowser ? ({ url }) =>
+            confirmTool('Inspect page?', { url }) : undefined,
+          mcpProfile,
+          mcpHub: mcpHub.catalog().length ? mcpHub : undefined,
+          approveMcp: mcpProfile || mcpHub.catalog().length ? ({ profile, tool, input }) =>
+            confirmTool('Call MCP tool?', { server: profile.executable, tool, input }) : undefined,
+          approveEdit: p => decide('edit', renderDiff(p), p.path),
+          approveCreate: p => decide('create', `Create ${p.path ?? p.name}\n${String(p.content ?? '').slice(0, 4000)}`, p.path ?? p.name),
+        } : {}),
       });
-      void result;
+      if (mode === '/plan' && planText.trim() && !controller.signal.aborted) {
+        savedPlan = { goal, text: planText, provider: state.provider, model: state.model };
+        say('system', 'Plan ready. Use /build --plan to execute with fresh approvals.');
+      }
+      signal.throwIfAborted();
+      if (session?.meta) {
+        const next = [...history, {role:'user',content:goal}, {role:'assistant',content:reply || ('Confirmed file changes: ' + applied)}].slice(-126);
+        while (next.length > 2 && Buffer.byteLength(JSON.stringify(next)) > 2097152) next.splice(0,2);
+        persist(next);
+        history = next; state.turns = next.length / 2;
+        refreshSavedSessions();
+      }
+      if (!spec.write) return;
       if (applied > 0) say('system', `Agent finished: ${applied} change(s) applied after your approval. (status "draft" only means the agent ended with a text reply — check the file diff to confirm.)`);
       else if (refused > 0) say('system', `Agent finished: ${refused} change(s) refused — no file was modified by this run.`);
       else say('system', 'Agent finished: no edit was applied in this run.');
     } catch (error) {
-      say('error', `${requestFailure(error, controller.signal)}; no unapproved change was applied`);
+      say('error', `${requestFailure(error, controller.signal)}; ${applied} confirmed change(s) before interruption`);
     } finally {
+      signal.removeEventListener('abort', cancelApproval);
+      if (Object.values(counts).some(Boolean)) {
+        say('system', `Tool results: ${counts.run_terminal} command(s), ${counts.inspect_page} page(s), ${counts.call_mcp} MCP call(s)`);
+      }
       if (state.pendingApprove) settleApproval(false);
       state.active = null; state.busy = false; state.status = 'Ready';
       if (state.mode === 'approve') state.mode = 'input';
@@ -563,9 +715,49 @@ export async function runInterface({
     const rest = restParts.join(' ');
     const modelOk = id => /^[A-Za-z0-9._:/-]{1,256}$/.test(id);
     if (cmd === '/exit' || cmd === '/q') { finish(); return; }
+    if (cmd === '/mcp' || cmd === '/marketplace') {
+      const controller=new AbortController();
+      state.active=controller; state.busy=true; state.status='MCP…'; render();
+      try {
+        if (!rest || rest.startsWith('search ')) {
+          const signal=controller.signal;
+          if(rest){
+            const result=await mcpHub.command(rest,{signal});
+            if(!result.startsWith('/mcp ')){say('system',result);return;}
+          }
+          const rows=await mcpHub.command('market',{signal,workspace:allowRead?state.workspace:undefined});
+          if(rest)rows.sort((a,b)=>Number(b.category==='Registry')-Number(a.category==='Registry'));
+          if (!controller.signal.aborted) {
+            actionIndex=0;
+            state.pickerEntries=new Map(rows.map(c=>[c.key,c]));
+            state.picker=rows.map(c=>c.key); state.pickerType='mcp'; state.filter=''; state.pickerIdx=0; state.mode='picker';
+          }
+          return;
+        }
+        const result=await mcpHub.command(rest,{signal:controller.signal,approve:requestApproval,
+          show:message=>{say('system',message);render();}});
+        say('system',result);
+      } catch {
+        say('error','MCP unavailable. Use /mcp for profiles or /mcp search NAME.');
+      } finally {state.busy=false;state.active=null;state.status='Ready';render();}
+      return;
+    }
+    if (cmd === '/compact') {
+      const previous = compact;
+      try {
+        const fitted = prepareContext({provider:state.provider,model:state.model,history,force:true});
+        if (fitted.summary) {
+          compact = {...fitted.summary,manual:true};
+          if (session?.meta) persist(history,session.meta.pending);
+        }
+        say('system',budgetLine(fitted));
+      } catch { compact = previous; say('error','Compaction failed. Original history retained.'); }
+      return;
+    }
     if (cmd === '/help' || cmd === '/h') { say('system', HELP); return; }
     if (cmd === '/status' || cmd === '/s') {
       say('system', [
+        `Mode: ${WORK_MODES[workMode].label} · ${WORK_MODES[workMode].hint}`,
         `Provider: ${state.provider}`,
         `Key: ${state.connectionValidated ? 'registered and validated' : 'registered (untested)'}`,
         `Connection: ${state.connectionValidated ? 'validated' : 'untested'}`,
@@ -580,8 +772,10 @@ export async function runInterface({
     }
     if (cmd === '/providers') { say('system', Object.keys(providerCatalog).join('\n')); return; }
     if (cmd === '/clear') {
-      state.messages = []; history = []; state.turns = 0; state.files.clear();
-      if (session) session.save([]);
+      try { session?.save([], {mode:workMode}); } catch { say('error','Clear failed. Reload with /resume'); return; }
+      savedPlan = null;
+      state.messages = []; history = []; compact = null; state.turns = 0; state.files.clear();
+
       refreshSavedSessions();
       say('system', 'History cleared'); return;
     }
@@ -589,15 +783,27 @@ export async function runInterface({
       state.sidebarOpen = !state.sidebarOpen;
       say('system', `Sidebar ${state.sidebarOpen ? 'shown' : 'hidden'}`); return;
     }
-    if (cmd === '/sessions') {
+    if (sessionFixed && ['/models','/connect','/provider','/model'].includes(cmd)) {
+      say('error', 'Persistent session uses a fixed provider and model'); return;
+    }
+    if (cmd === '/resume' || cmd === '/sessions') {
       if (!listSessions || !loadSession) {
         say('error', 'No saved-session store in this session (launch with --session and --session-db to reopen sessions)'); return;
       }
       const entries = refreshSavedSessions();
       if (!entries.length) { say('system', 'No saved sessions'); return; }
+      if (cmd === '/resume' && rest) {
+        const entry = entries.find(s => s.id === rest);
+        if (!entry || entry.provider !== state.provider || entry.model !== state.model) {
+          say('error','Session not found for this project and model'); return;
+        }
+        try { restore(loadSession(entry.id)); say('system', 'Session reopened: ' + entry.id); }
+        catch { say('error','Cannot resume session'); }
+        return;
+      }
       state.pickerEntries = entries;
       state.picker = entries.map(s => `${s.id} · ${s.provider}/${s.model}`);
-      state.pickerType = 'session'; state.filter = ''; state.pickerIdx = 0; state.mode = 'picker';
+      state.pickerType = 'session'; state.filter = rest; state.pickerIdx = 0; state.mode = 'picker';
       render(); return;
     }
     if (cmd === '/models') {
@@ -637,9 +843,6 @@ export async function runInterface({
       finally { state.active = null; state.busy = false; state.status = 'Ready'; render(); }
       return;
     }
-    if (sessionFixed && (cmd === '/model' || cmd === '/provider')) {
-      say('error', 'Persistent session uses a fixed provider and model'); return;
-    }
     if (cmd === '/model') {
       if (!modelOk(rest)) { say('error', 'Invalid model'); return; }
       state.model = rest; void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {}); say('system', `Model: ${rest}`); return;
@@ -647,7 +850,7 @@ export async function runInterface({
     if (cmd === '/provider') {
       const [p, m] = restParts;
       if (!Object.hasOwn(providerCatalog, p) || !modelOk(m ?? '')) { say('error', 'Invalid provider or model'); return; }
-      state.provider = p; state.model = m; history = []; state.turns = 0;
+      state.provider = p; state.model = m; history = []; compact = null; state.turns = 0;
       void Promise.resolve().then(() => onModelSelected(state.provider, state.model)).catch(() => {});
       say('system', `Provider changed to ${p}/${m}; history cleared`); return;
     }
@@ -668,6 +871,33 @@ export async function runInterface({
       say('system', `Enter the API key for ${p} — input is masked, Enter stores it, Esc cancels`);
       return;
     }
+    if (Object.hasOwn(WORK_MODES, cmd)) {
+      const spec = WORK_MODES[cmd];
+      if (!canUseMode(cmd)) return;
+      if (cmd === '/build' && rest === '--plan') {
+        if (!savedPlan || savedPlan.provider !== state.provider || savedPlan.model !== state.model) {
+          say('error', 'No saved plan for this model. Run /plan first.');
+          return;
+        }
+        workMode = cmd;
+        void runCode(savedPlan.goal + '\nProposed steps (all permissions still required):\n' + savedPlan.text);
+        return;
+      }
+      workMode = cmd;
+      say('system', 'Mode: ' + spec.label + ' · ' + spec.hint);
+      if (!rest) {
+        if (session?.meta) {
+          try { persist(history, session.meta.pending); } catch { return; }
+        }
+        return;
+      }
+      if (!state.model) { say('system', 'Choose a model with /models first'); return; }
+      const task = text.slice(cmd.length).trim();
+      say('user', task);
+      if (cmd === '/chat') void runChat(task);
+      else void runCode(task, cmd);
+      return;
+    }
     if (cmd === '/code') {
       if (!state.model) { say('system', 'Choose a model with /models first'); return; }
       if (!rest) { say('error', 'Usage: /code <task>'); return; }
@@ -676,7 +906,8 @@ export async function runInterface({
     if (text.startsWith('/')) { say('error', 'Unknown command — try /help'); return; }
     if (!state.model) { say('system', 'Choose a model with /models first'); return; }
     say('user', text);
-    void runChat(text);
+    if (workMode === '/chat') void runChat(text);
+    else void runCode(text, workMode);
   }
 
   function openDialog(mode) {
@@ -688,6 +919,7 @@ export async function runInterface({
   function chooseDialog() {
     const items = filteredPicker();
     const chosen = items[state.pickerIdx];
+    const wasMcp = state.pickerType==='mcp';
     const wasPalette = state.mode === 'palette';
     const wasSession = state.mode === 'picker' && state.pickerType === 'session';
     const wasProvider = state.mode === 'picker' && state.pickerType === 'provider';
@@ -695,6 +927,11 @@ export async function runInterface({
     const sessionEntries = state.pickerEntries;
     state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = '';
     if (!chosen) { render(); return; }
+    if (wasMcp) {
+      const card=sessionEntries.get(chosen);
+      void submit('/mcp '+selectedAction(card)+' '+card.key);
+      return;
+    }
     if (wasProvider) {
       afterProviderChosen(chosen);
       render(); return;
@@ -711,7 +948,7 @@ export async function runInterface({
         render(); return;
       }
       try {
-        loadHistoryInto(loadSession(entry.id));
+        restore(loadSession(entry.id));
         say('system', `Session reopened: ${entry.id}`);
       } catch { say('error', `Could not reopen session ${entry.id}`); }
       render(); return;
@@ -753,6 +990,7 @@ export async function runInterface({
       if (ch === ESC) {
         const seq = s.slice(i, i + 3);
         const inDialog = state.mode === 'picker' || state.mode === 'palette';
+        if(inDialog&&state.pickerType==='mcp')actionIndex=0;
         const pageSeq = s.slice(i, i + 4);
         if (pageSeq === `${ESC}[5~` || pageSeq === `${ESC}[6~`) {
           if (state.mode === 'approve' && state.diffPanel) {
@@ -796,7 +1034,7 @@ export async function runInterface({
         i++; continue;
       }
       if (ch === '\x03') { // Ctrl-C
-        if (state.mode === 'approve' && state.pendingApprove) { settleApproval(false); say('system', 'Edit refused'); }
+        if (state.mode === 'approve' && state.pendingApprove) { settleApproval(false); say('system', 'Action refused'); }
         else if (state.busy) { state.active?.abort(); say('system', 'Cancelling…'); }
         else if (state.mode === 'picker' || state.mode === 'palette') { state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = ''; }
         else if (state.mode === 'secret') { state.mode = 'input'; state.input = ''; state.cursor = 0; }
@@ -811,6 +1049,15 @@ export async function runInterface({
       }
       if (state.busy) { i++; continue; }
       if (state.mode === 'picker' || state.mode === 'palette') {
+        if(state.pickerType==='mcp'){
+          if(ch==='\t'){actionIndex++;i++;render();continue;}
+          if(ch==='\x06'&&state.filter.trim()){
+            const query=state.filter.trim().slice(0,120);
+            state.mode='input';state.pickerType='model';state.picker=null;state.pickerEntries=null;state.filter='';
+            void submit('/mcp search '+query);i++;continue;
+          }
+          actionIndex=ch==='\r'||ch==='\n'?actionIndex:0;
+        }
         if (ch === '\r' || ch === '\n') { chooseDialog(); i++; render(); continue; }
         if (ch === '\x7f' || ch === '\b') { state.filter = state.filter.slice(0, -1); state.pickerIdx = 0; i++; render(); continue; }
         if (ch >= ' ') { state.filter += ch; state.pickerIdx = 0; i++; render(); continue; }
@@ -870,6 +1117,14 @@ export async function runInterface({
   render();
   if (!state.provider) openProviderSetup();
   else if (!state.model) void submit('/models');
+  const restoring=mcpHub.startup(startup.signal).then(results=>{
+    if(results.length&&!state.quit){
+      say('system','MCP startup · '+results.filter(r=>r.status==='fulfilled'&&r.value.includes(' connected ·')).length+'/'+results.length+' connected · /mcp for details');
+      render();
+    }
+  }).catch(()=>{if(!state.quit)say('error','MCP startup preferences unavailable');});
   await done;
+  await restoring;
+  await mcpHub.close();
   process.removeListener('SIGINT', onSigint);
 }
