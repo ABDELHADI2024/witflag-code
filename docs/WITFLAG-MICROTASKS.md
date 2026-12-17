@@ -22,6 +22,13 @@
 - Tests : build Vite vert ; parcours Electron/clipboard NOT TESTED (pas d'exécution Electron dans `npm test` racine ; `test:electron` existe — à lancer en CI).
 - Résultat : FAIT (code), NOT TESTED (runtime Electron).
 
+## MT-07 Task Agent CLI (LOT 07) — FAIT dans la mission 2
+- État initial : PARTIAL (packages/missions existant, aucun Task Agent dans le CLI).
+- Fichiers : apps/cli/src/task-agent.mjs (nouveau), apps/cli/src/interface.mjs (commandes /tasks), tests task-agent(.|-tui).test.mjs.
+- Contrat : plan Basic/Medium/Thinking modifiable (add/edit/desc/delete/reorder/regenerate), confirmation explicite requise avant start, pause Ctrl+T, resume, retry, cancel ; progression calculée sur les états réels (packages/core readyTasks/blockedTasks), sous-agent par tâche affiché.
+- Limites assumées : génération via le provider actif (JSON validé, échec explicite) ; exécution = un appel provider par tâche (pas encore l'agent /code par tâche) ; pas de panneau tâches latéral (rendu en messages + statut temps réel).
+- Résultat : 11 tests ajoutés verts ; non-régression interface*.
+
 ## Backlog (prochaines micro-tâches, non démarrées)
 - MT-07 Task Agent CLI : brancher `packages/missions` sur le TUI (niveaux, édition, confirm, pause/retry) — dépend de la chaîne PR #21/#22.
 - MT-02 headless/JSON : auditer `bin/witflag.mjs`, ajouter `--json` si absent.
