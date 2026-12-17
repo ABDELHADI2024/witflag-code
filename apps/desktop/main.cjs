@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,session,safeStorage}=require("electron");
+﻿const {app,BrowserWindow,ipcMain,dialog,session,safeStorage}=require("electron");
 const {autoUpdater}=require("electron-updater");
 const path=require("node:path");
 const fs=require("node:fs/promises");
@@ -8,15 +8,44 @@ const entry=path.join(__dirname,"dist","index.html");
 let win,workspace,opening=false;
 let browserSession=null;
 const browserSessions=new Map();
-const taskPlans=new Map();
+// Task and agent logic lives in task-store.cjs / agent-store.cjs: pure
+// modules shared with the test suite. The main process owns IPC, the
+// workspace execution and persistence only.
+const {TaskPlanRegistry,planProgress,readyTasks}=require("./task-store.cjs");
+const {AgentRegistry}=require("./agent-store.cjs");
 const taskEventListeners=new Set();
 function emitTaskEvent(data){for(const cb of taskEventListeners)cb(data);}
-// Minimal task state machine reused by the Desktop Task Agent panel.
-// States: pending|running|succeeded|failed|blocked|cancelled.
-function newTask(id,title,agent,dependencies=[]){return {id,title,agent,state:"pending",dependencies,result:null,error:null,objective:null,expectedResult:null,microTasks:[],files:[],tools:[],risks:[],validation:[]};}
-function planProgress(tasks){const total=tasks.length;const by=s=>tasks.filter(t=>t.state===s).length;const succeeded=by("succeeded");return {total,succeeded,failed:by("failed"),running:by("running"),pending:by("pending"),blocked:blockedTasks(tasks).length+by("blocked"),percent:total?Math.round((succeeded/total)*100):0};}
-function blockedTasks(tasks){const blocked=new Set(tasks.filter(t=>["failed","blocked","cancelled"].includes(t.state)).map(t=>t.id));let changed=true;while(changed){changed=false;for(const t of tasks)if(t.state==="pending"&&!blocked.has(t.id)&&t.dependencies.some(d=>blocked.has(d))){blocked.add(d);changed=true;}}return tasks.filter(t=>t.state==="pending"&&blocked.has(t.id));}
-function readyTasks(tasks){return tasks.filter(t=>t.state==="pending"&&t.dependencies.every(d=>{const dep=tasks.find(x=>x.id===d);return dep&&dep.state==="succeeded";}));}
+const taskRegistry=new TaskPlanRegistry({emit:emitTaskEvent});
+const runningPlans=new Set();
+// Agent registry (Lot 08/10). Identity, configuration, lifecycle and
+// validation are delegated to AgentRegistry; profiles come from the common
+// engine catalog bundled as agent-catalog.cjs (never duplicated here).
+const agentEventListeners=new Set();
+function emitAgentEvent(data){for(const cb of agentEventListeners)cb(data);}
+let agentRegistry=null;
+const agentsPath=path.join(app.getPath("userData"),"witflag-agents.json");
+const MAX_PERSISTED_AGENTS=512;
+let agentPersistQueue=Promise.resolve();
+const withAgentStore=(task)=>{const run=agentPersistQueue.catch(()=>{}).then(task);agentPersistQueue=run.catch(()=>{});return run;};
+// The agent store follows the vault hardening pattern: no symlinks, regular
+// file only, size and link-count checks, atomic rename, 0600 permissions.
+async function readAgentStore(){let stat;try{stat=await fs.lstat(agentsPath);}catch(e){if(e.code==="ENOENT")return[];throw e;}if(stat.isSymbolicLink()||!stat.isFile()||stat.size>2097152||stat.nlink!==1)throw Error("Invalid agent store");const handle=await fs.open(agentsPath,"r");try{const opened=await handle.stat();if(!opened.isFile()||opened.size>2097152||opened.nlink!==1||opened.dev!==stat.dev||opened.ino!==stat.ino)throw Error("Invalid agent store");const data=JSON.parse(await handle.readFile("utf8"));if(!Array.isArray(data)||data.length>MAX_PERSISTED_AGENTS)throw Error("Invalid agent store");return data;}finally{await handle.close();}}
+async function writeAgentStore(entries){if(entries.length>MAX_PERSISTED_AGENTS)throw Error("Agent store capacity exceeded");const temp=agentsPath+".tmp-"+randomUUID();await fs.writeFile(temp,JSON.stringify(entries,null,2),{encoding:"utf8",mode:0o600,flag:"wx"});await fs.chmod(temp,0o600);await fs.rename(temp,agentsPath).catch(async e=>{await fs.unlink(temp).catch(()=>{});throw e;});}
+function persistAgentStore(){return withAgentStore(async()=>{await writeAgentStore(agentRegistry.snapshot());});}
+async function initAgentRegistry(){const {profiles}=require("./agent-catalog.cjs");agentRegistry=new AgentRegistry({profiles,emit:emitAgentEvent,onChange:()=>{persistAgentStore().catch(err=>{console.error("Agent persistence failed:",err&&err.message?err.message:err);});}});try{const entries=await readAgentStore();const {loaded,skipped}=agentRegistry.loadAll(entries);if(skipped)console.warn(`Agent store: skipped ${skipped} invalid entr${skipped===1?"y":"ies"}`);return loaded;}catch(err){console.error("Agent store could not be read; starting empty:",err&&err.message?err.message:err);return 0;}}
+// Inter-agent message queue (Lot 14). Prevents infinite loops via maxDepth.
+const messageQueue=[];
+const MAX_MESSAGE_DEPTH=10;
+function routeMessage(msg){if(msg.depth>=MAX_MESSAGE_DEPTH)return;messageQueue.push(msg);processMessageQueue();}
+function processMessageQueue(){while(messageQueue.length){const msg=messageQueue.shift();const target=agentRegistry?agentRegistry.get(msg.to):null;if(target&&target.onMessage){try{target.onMessage(msg);}catch(e){console.error('Agent message handler error:',e.message);}}emitAgentEvent({type:'agent-message',message:msg});}}
+// Bounded parallel task execution (Lot 07/42). Ready tasks run concurrently
+// up to MAX_PARALLEL_TASKS; dependencies are honoured by readyTasks; pause and
+// cancel stop new scheduling while in-flight tasks are allowed to settle.
+const MAX_PARALLEL_TASKS=4;
+function taskPrompt(plan,task){return `Overall goal: ${plan.goal}\nYour task (${task.agent}): ${task.title}\n${task.objective?"Objective: "+task.objective:""}\n${task.expectedResult?"Expected result: "+task.expectedResult:""}\nAllowed tools: read,write,terminal\nComplete this task and answer with what you did.`;}
+async function runTask(plan,ws,task){const tasksSnapshot=plan.tasks;try{const result=await ws.chat({prompt:taskPrompt(plan,task),providerId:"synthetic",modelId:"default",endpoint:""});if(tasksSnapshot!==plan.tasks)throw Error("Plan mutated");const live=plan.tasks.find(x=>x.id===task.id);if(!live||live.state!=="running")return;taskRegistry.markTask(plan.id,task.id,"succeeded",{result:result.text||"done"});}catch(err){const live=plan.tasks.find(x=>x.id===task.id);if(!live||live.state!=="running")return;taskRegistry.markTask(plan.id,task.id,"failed",{error:String(err&&err.message?err.message:err)});}}
+async function runPlan(plan,ws){const inFlight=new Map();try{while(true){if(plan.status==="running"){for(const task of readyTasks(plan.tasks)){if(inFlight.size>=MAX_PARALLEL_TASKS)break;if(plan.status!=="running")break;taskRegistry.markTaskStarted(plan.id,task.id);inFlight.set(task.id,runTask(plan,ws,task).finally(()=>{inFlight.delete(task.id);}));}}if(inFlight.size===0)break;await Promise.race([...inFlight.values()]);}if(plan.status==="running"){const settled=plan.tasks.every(t=>["succeeded","failed","blocked","cancelled"].includes(t.state));taskRegistry.finish(plan.id,settled?"done":"paused");}}catch(err){taskRegistry.finish(plan.id,"failed",{error:String(err&&err.message?err.message:err)});}}
+function beginPlanExecution(plan){if(runningPlans.has(plan.id))return;const ws=workspace;if(!ws)return;runningPlans.add(plan.id);runPlan(plan,ws).finally(()=>{runningPlans.delete(plan.id);});}
 const vaultPath=path.join(app.getPath("userData"),"witflag-provider-vault.json");
 let vaultQueue=Promise.resolve();
 const withVault=(task)=>{const run=vaultQueue.catch(()=>{}).then(task);vaultQueue=run.catch(()=>{});return run;};
@@ -27,7 +56,10 @@ const providerIdOk=(v)=>typeof v==="string"&&/^[a-z][a-z0-9-]{0,63}$/.test(v);
 const isLocalHttp=(url)=>url.protocol==="http:"&&["localhost","localhost.","127.0.0.1","[::1]"].includes(url.hostname);
 const endpointOrigin=(endpoint)=>{const url=new URL(endpoint);if((url.protocol!=="https:"&&!isLocalHttp(url))||url.username||url.password||url.search||url.hash)throw Error("Invalid provider endpoint");return url.origin;};
 const validProviderEndpoint=(endpoint)=>{try{const url=new URL(endpoint);return (url.protocol==="https:"||isLocalHttp(url))&&!url.username&&!url.password&&!url.search&&!url.hash;}catch{return false;}};
-app.whenReady().then(()=>{
+app.whenReady().then(async()=>{
+  // Restore persisted agents before any handler can serve them; a corrupted
+  // store starts empty instead of bricking the app (initAgentRegistry logs).
+  await initAgentRegistry();
   session.defaultSession.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
   session.defaultSession.setPermissionCheckHandler(()=>false);
   session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{
@@ -117,17 +149,36 @@ return {chatId};});
   ipcMain.handle("browser:activeTab",async(e,sessionId)=>{trusted(e);const sess=await resolveSession(e,sessionId);return {tab:sess.session.getActiveTab(),ok:true};});
   ipcMain.handle("update:install",async()=>{await autoUpdater.quitAndInstall();return {ok:true};});
   ipcMain.handle("update:dismiss",()=>{return {ok:true};});
-  // ---- Task Agent IPC (Lot 07/42) - real execution via workspace + provider ----
-  ipcMain.handle("task:plan-create",async(e,plan)=>{trusted(e);if(!workspace)throw Error("No workspace");if(!plan||!plan.goal||!Array.isArray(plan.tasks)||!plan.tasks.length)throw Error("Invalid task plan");const id=plan.id||("plan-"+randomUUID().slice(0,8));const tasks=plan.tasks.map((t,i)=>newTask(t.id||("t"+(i+1)),t.title,t.agent||"executor",t.dependencies||[]));tasks.forEach((t,i)=>{if(t.objective)tasks[i].objective=t.objective;if(t.expectedResult)tasks[i].expectedResult=t.expectedResult;if(t.microTasks)tasks[i].microTasks=t.microTasks;if(t.files)tasks[i].files=t.files;if(t.tools)tasks[i].tools=t.tools;if(t.risks)tasks[i].risks=t.risks;if(t.validation)tasks[i].validation=t.validation;});const entryPlan={id,goal:plan.goal,level:plan.level||"medium",status:"draft",createdAt:new Date().toISOString(),tasks};taskPlans.set(id,entryPlan);emitTaskEvent({type:"plan-created",planId:id,plan:entryPlan});return {id,plan:entryPlan};});
-  ipcMain.handle("task:plan-load",async(e,planId)=>{trusted(e);const p=taskPlans.get(planId);if(!p)throw Error("Plan not found");return {id:p.id,plan:p};});
-  ipcMain.handle("task:plan-load-latest",async e=>{trusted(e);let latest=null;for(const [id,p]of taskPlans){if(!latest||p.createdAt>latest.createdAt)latest={id,...p};}if(!latest)throw Error("No plan");return {id:latest.id,plan:latest};});
-  ipcMain.handle("task:plan-confirm",async(e,planId)=>{trusted(e);const p=taskPlans.get(planId);if(!p)throw Error("Plan not found");if(p.status!=="draft")throw Error("Only a draft can be confirmed");p.status="confirmed";emitTaskEvent({type:"plan-confirmed",planId:id});return {id:p.id,status:p.status};});
-  ipcMain.handle("task:plan-start",async(e,planId)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskPlans.get(planId);if(!p)throw Error("Plan not found");if(p.status!=="confirmed"&&p.status!=="paused")throw Error("Confirm the plan before starting");p.status="running";emitTaskEvent({type:"plan-started",planId:p.id,progress:planProgress(p.tasks)});(async()=>{try{let current=p.tasks;while(true){if(p.status!=="running")break;const ready=readyTasks(current);if(!ready.length)break;const task=ready[0];task.state="running";emitTaskEvent({type:"task-started",planId:p.id,taskId:task.id,progress:planProgress(current)});try{const prompt=`Overall goal: ${p.goal}\nYour task (${task.agent}): ${task.title}\n${task.objective?"Objective: "+task.objective:""}\n${task.expectedResult?"Expected result: "+task.expectedResult:""}\nAllowed tools: read,write,terminal\nComplete this task and answer with what you did.`;const result=await workspace.chat({prompt,providerId:"synthetic",modelId:"default",endpoint:""});if(current!==p.tasks)throw Error("Plan mutated");task.state="succeeded";task.result=result.text||"done";}catch(err){task.state="failed";task.error=String(err?.message||err);}emitTaskEvent({type:"task-updated",planId:p.id,taskId:task.id,state:task.state,error:task.error,result:task.result,progress:planProgress(current)});current=p.tasks;}if(p.status==="running")p.status=current.every(t=>["succeeded","failed","blocked","cancelled"].includes(t.state))?"done":"paused";emitTaskEvent({type:"plan-updated",planId:p.id,status:p.status,progress:planProgress(p.tasks)});}catch(err){p.status="failed";emitTaskEvent({type:"plan-failed",planId:p.id,error:String(err?.message||err)});}})();return {id:p.id,status:p.status};});
-  ipcMain.handle("task:plan-pause",async(e,planId)=>{trusted(e);const p=taskPlans.get(planId);if(!p)throw Error("Plan not found");if(p.status==="running"){p.status="paused";emitTaskEvent({type:"plan-paused",planId:p.id,progress:planProgress(p.tasks)});}return {id:p.id,status:p.status};});
-  ipcMain.handle("task:plan-resume",async(e,planId)=>{trusted(e);const p=taskPlans.get(planId);if(!p)throw Error("Plan not found");if(p.status==="paused"){p.status="running";emitTaskEvent({type:"plan-resumed",planId:p.id,progress:planProgress(p.tasks)});(async()=>{})();}return {id:p.id,status:p.status};});
-  ipcMain.handle("task:plan-cancel",async(e,planId)=>{trusted(e);const p=taskPlans.get(planId);if(!p)throw Error("Plan not found");p.status="cancelled";for(const t of p.tasks)if(t.state==="pending"||t.state==="running")t.state="cancelled";emitTaskEvent({type:"plan-cancelled",planId:p.id,progress:planProgress(p.tasks)});return {id:p.id,status:p.status};});
-  ipcMain.handle("task:plan-retry",async(e,planId,taskId)=>{trusted(e);const p=taskPlans.get(planId);if(!p)throw Error("Plan not found");const t=p.tasks.find(x=>x.id===taskId);if(!t)throw Error("Task not found");if(!["failed","blocked","cancelled"].includes(t.state))throw Error("Task is "+t.state);t.state="pending";t.error=null;t.result=null;for(const d of p.tasks)if(d.state==="blocked"&&d.dependencies.every(dep=>{const dd=p.tasks.find(x=>x.id===dep);return dd&&dd.state==="succeeded";}))d.state="pending";emitTaskEvent({type:"task-retried",planId:p.id,taskId:taskId,progress:planProgress(p.tasks)});return {id:p.id,progress:planProgress(p.tasks)};});
-  ipcMain.on("task:subscribe",(e)=>{trusted(e);taskEventListeners.add(data=>{if(!e.sender.isDestroyed())e.sender.send("task:event",data);});e.sender.send("task:plans",Array.from(taskPlans.entries()).map(([id,p])=>({id,goal:p.goal,status:p.status,progress:planProgress(p.tasks)})));});
+  // ---- Task Agent IPC (Lot 07/42) - state owned by TaskPlanRegistry ----
+  ipcMain.handle("task:plan-create",async(e,plan)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.createPlan(plan);return {id:p.id,plan:p};});
+  ipcMain.handle("task:plan-load",async(e,planId)=>{trusted(e);const p=taskRegistry.get(planId);if(!p)throw Error("Plan not found");return {id:p.id,plan:p};});
+  ipcMain.handle("task:plan-load-latest",async e=>{trusted(e);let latest=null;for(const [id,p]of taskRegistry.plans){if(!latest||p.createdAt>latest.createdAt)latest={id,...p};}if(!latest)throw Error("No plan");return {id:latest.id,plan:latest};});
+  ipcMain.handle("task:plan-confirm",async(e,planId)=>{trusted(e);const p=taskRegistry.confirm(planId);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-start",async(e,planId)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.start(planId);beginPlanExecution(p);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-pause",async(e,planId)=>{trusted(e);const p=taskRegistry.pause(planId);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-resume",async(e,planId)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.resume(planId);if(p.status==="running")beginPlanExecution(p);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-cancel",async(e,planId)=>{trusted(e);const p=taskRegistry.cancel(planId);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-retry",async(e,planId,taskId)=>{trusted(e);const p=taskRegistry.retry(planId,taskId);return {id:p.id,progress:planProgress(p.tasks)};});
+  // ---- Extended Task Agent IPC ----
+  ipcMain.handle("task:plan-edit",async(e,planId,taskId,patch)=>{trusted(e);const p=taskRegistry.editTask(planId,taskId,patch);return {id:p.id,progress:planProgress(p.tasks)};});
+  ipcMain.handle("task:plan-delete",async(e,planId,taskId)=>{trusted(e);const p=taskRegistry.deleteTask(planId,taskId);return {id:p.id,progress:planProgress(p.tasks)};});
+  ipcMain.handle("task:plan-reorder",async(e,planId,fromIndex,toIndex)=>{trusted(e);const p=taskRegistry.reorder(planId,fromIndex,toIndex);return {id:p.id,progress:planProgress(p.tasks)};});
+  ipcMain.handle("task:plan-regenerate",async(e,planId,newTasks)=>{trusted(e);const p=taskRegistry.regenerate(planId,newTasks);return {id:p.id,progress:planProgress(p.tasks)};});
+  ipcMain.handle("task:plan-save",async(e,planId)=>{trusted(e);const p=taskRegistry.get(planId);if(!p)throw Error("Plan not found");if(!workspace)throw Error("No workspace");return workspace.missionSavePlan({id:p.id,goal:p.goal,level:p.level,status:p.status,tasks:p.tasks,createdAt:p.createdAt});});
+  ipcMain.on("task:subscribe",(e)=>{trusted(e);taskEventListeners.add(data=>{if(!e.sender.isDestroyed())e.sender.send("task:event",data);});e.sender.send("task:plans",taskRegistry.list());});
+  // ---- Agent Management IPC (Lot 08/09/11/12) - state owned by AgentRegistry ----
+  ipcMain.handle("agent:create",async(e,agentDef)=>{trusted(e);const a=agentRegistry.create(agentDef);return {id:a.id,state:a.state};});
+  ipcMain.handle("agent:edit",async(e,agentId,patch)=>{trusted(e);const a=agentRegistry.edit(agentId,patch);return {id:agentId,agent:a};});
+  ipcMain.handle("agent:duplicate",async(e,agentId,newId)=>{trusted(e);const a=agentRegistry.duplicate(agentId,newId);return {id:a.id,state:a.state};});
+  ipcMain.handle("agent:configure",async(e,agentId,config)=>{trusted(e);const a=agentRegistry.configure(agentId,config);return {id:agentId,agent:a};});
+  ipcMain.handle("agent:enable",async(e,agentId)=>{trusted(e);const a=agentRegistry.enable(agentId);return {id:agentId,state:a.state};});
+  ipcMain.handle("agent:disable",async(e,agentId)=>{trusted(e);const a=agentRegistry.disable(agentId);return {id:agentId,state:a.state};});
+  ipcMain.handle("agent:delete",async(e,agentId)=>{trusted(e);agentRegistry.remove(agentId);return {id:agentId};});
+  ipcMain.handle("agent:import",async(e,agentDef)=>{trusted(e);const a=agentRegistry.importAgent(agentDef);return {id:a.id};});
+  ipcMain.handle("agent:export",async(e,agentId)=>{trusted(e);return agentRegistry.exportAgent(agentId);});
+  ipcMain.handle("agent:list",async e=>{trusted(e);return agentRegistry.list();});
+  ipcMain.handle("agent:message",async(e,msg)=>{trusted(e);if(!msg||typeof msg.from!=="string"||typeof msg.to!=="string"||typeof msg.type!=="string")throw Error("Invalid message");const target=agentRegistry.get(msg.to);if(!target)throw Error("Target agent not found");if(!agentRegistry.get(msg.from))throw Error("Source agent not found");if(target.state==="disabled")throw Error("Target agent is disabled");routeMessage({...msg,depth:(msg.depth||0)+1,timestamp:new Date().toISOString()});return {accepted:true};});
+  ipcMain.on("agent:subscribe",(e)=>{trusted(e);agentEventListeners.add(data=>{if(!e.sender.isDestroyed())e.sender.send("agent:event",data);});e.sender.send("agent:list",agentRegistry.list());});
   win.loadFile(entry);
 });
 app.on("window-all-closed",()=>app.quit());
