@@ -37,7 +37,7 @@ cette PR part de `main` et ne touche pas ces branches.
 | 04 Providers | EXISTING/VERIFIED (partiel) | Catalogue 288 providers, `/connect` masqué + validation live (`provider-catalog.mjs`, tests verts) ; OAuth non vérifié |
 | 05 Sélection modèle | EXISTING | Picker `/models` filtrant, fallback NVIDIA sans clé ; prix/capacités affichés : non vérifié |
 | 06 Modes de travail | PARTIAL | Chat + `/code` ; Plan/Review/Debug/Auto : PR #22 non mergée |
-| 07 Task Agent | PARTIAL (CLI livré) | Plan Basic/Medium/Thinking, édition/confirmation, persistance dans le CLI (`task-agent.mjs`, `/tasks *`) ; **exécution réelle via inspectAgent et parallèle coordonné ajoutés (Mission 3)** ; panneau latéral TASKS dans la sidebar TUI. Desktop panneau tâches : à faire. |
+| 07 Task Agent | VERIFIED (CLI) | Plan Basic/Medium/Thinking, édition/confirmation, persistance (`task-agent.mjs`, `/tasks *`) ; exécution réelle via inspectAgent et parallèle coordonné (Mission 3) ; panneau latéral TASKS dans la sidebar TUI. Desktop panneau tâches ajouté (Mission 6). |
 | 08 Agents spécialisés | PARTIAL | `packages/agents` (profiles, mailbox, parallel, supervision) testé ; catalogue 20 rôles du blueprint non exposé en UI |
 | 09 Agents personnalisés | PARTIAL | Définitions/assignment testés (`packages/agents`) ; UI create/edit/import absente du CLI |
 | 10 Orchestration parallèle | PARTIAL | `parallel.ts`, worktrees (`git.mjs`) ; conflits/verrous UI non vérifiés |

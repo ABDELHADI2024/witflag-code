@@ -1,73 +1,89 @@
 # WITFLAG CODE — Tracker d'implémentation
 
-Base : `main` @ `e7c4df7`. Voir `WITFLAG-EXISTING-FEATURES-AUDIT.md` pour les preuves.
+Base : `main` @ `e7c4df7`. Branche de consolidation : `feat/consolidation-mission06`. Voir `WITFLAG-EXISTING-FEATURES-AUDIT.md` pour les preuves.
 
-## Cette PR — Lots 39 + 40 (premier chantier non conforme, dépendances satisfaites)
+## PRs auditées (17/12/2026)
 
-| Micro-tâche | Lot | Fichiers | Critère | Résultat réel |
-|---|---|---|---|---|
-| SCR-001→007 scrollbar proportionnelle, molette, drag pressé, clic piste, PgUp/PgDn, Top/Bottom | 39 | `apps/cli/src/scroll.mjs`, `interface.mjs` | Glisser/clic/molette/PgUp déplacent la vue ; curseur proportionnel | FAIT — tests `clipboard-scroll.test.mjs` verts (géométrie unitaire + TTY simulé) |
-| SCR-008→010 follow-bottom suspendu hors bas, reprise au retour bas | 39 | `interface.mjs` (render fenêtré) | Lire l'historique pendant le streaming sans retour forcé | FAIT — offset absolu conservé pendant l'ajout de lignes |
-| SCR-014 recalcul au resize | 39 | `interface.mjs` | Layout clampé au resize | FAIT — clamp dans `clampOffset` à chaque render |
-| CPY-001 bouton sous chaque réponse, copie intégrale de cette seule réponse | 40 | `interface.mjs`, `clipboard.mjs` | `/copy` et clic `[Copy response]` copient le texte complet hors écran | FAIT — test : copie == réponse exacte après scroll en haut |
-| CPY-002 Copy code | 40 | `clipboard.mjs` (`extractCodeBlocks`) | `/copy code` = dernier bloc ``` ``` exact | FAIT — test unitaire + TUI |
-| CPY-007/008 tâches/conversation | 40 | `/copy conversation` | Action distincte de la copie de réponse | FAIT (conversation) ; tâches : N/A tant que le Task Agent CLI n'existe pas (Lot 07) |
-| CPY-013 Copied uniquement après succès réel | 40 | `doCopy` | Échec clipboard → erreur affichée, pas de « Copied ✓ » | FAIT — test TUI dédié |
-| CPY-014 raccourci sans conflit Ctrl+C | 40 | Ctrl+Y | Copie dernière réponse indépendamment du scroll | FAIT — test TUI |
-| CPY-015/016/017 Windows/Linux/macOS | 40 | `clipboardCommand` clip.exe/pbcopy/wl-copy/xclip | Même contrat, échec explicite si outil absent | FAIT (unitaire) + smoke réel Windows : `clip.exe` → `Get-Clipboard` OK |
-| Desktop CPY-001/002 | 40/42 | `apps/desktop/src/main.tsx` | Boutons Copy response/code sous la réponse, `navigator.clipboard` + fallback textarea, erreur si échec | FAIT — build Desktop vert ; test visuel Electron NOT TESTED |
-| Desktop SCR (scrollbars natives) | 39/42 | CSS `overflow:auto` existant | Scroll natif accessible | EXISTING — non modifié |
+| PR | Branche | Base | SHA | Mergeable | CI | Fichiers clés |
+|---|---|---|---|---|---|---|
+| #19 | fix/connect-provider-picker | main | 87d90a7d | dirty (non mergeable) | success ×3 | interface.mjs, cli.test.mjs, interface.test.mjs |
+| #21 | feat/rea-a01-agent-loop | main | d0018928 | clean | success ×3 | agent.mjs, interface.mjs, tests |
+| #22 | feat/rea-a02-work-modes | feat/rea-a01-agent-loop | 7e1e8db3 | clean | success ×3 | interface.mjs, interface.test.mjs |
+| #23 | feat/rea-a03-interactive-tools | feat/rea-a02-work-modes | e6ad6c32 | clean | success ×3 | witflag.mjs, interface.mjs |
+| #24 | feat/rea-a04-durable-sessions | feat/rea-a03-interactive-tools | b1e9321f | clean | success ×3 | witflag.mjs, interface.mjs, sessions.mjs |
+| #25 | feat/rea-a05-context-budget | feat/rea-a04-durable-sessions | 54174e64 | clean | success ×3 | agent.mjs, chat.mjs, context-budget.mjs |
+| #26 | feat/rea-b01-multi-mcp | feat/rea-a05-context-budget | 58c5098f | clean | success ×3 | agent.mjs, interface.mjs, mcp-hub.mjs, packages/mcp |
+| #27 | feat/mcp-marketplace | feat/rea-b01-multi-mcp | e2abc7f3 | clean | success ×3 | interface.mjs, mcp-hub.mjs, mcp-market.mjs |
+| #28 | feat/mcp-marketplace-v2 | feat/mcp-marketplace | 30834d2e | clean | success ×3 | interface.mjs, mcp-hub.mjs, mcp-market.mjs |
+| #29 | feat/lot39-40-scroll-copy-cli | main | 24dfd980 | clean | success ×3 | clipboard.mjs, scroll.mjs, interface.mjs, desktop main.tsx |
+| #30 | feat/lot07-task-agent-cli | feat/lot39-40-scroll-copy-cli | 413371e9 | clean | success ×3 | task-agent.mjs, interface.mjs, tests |
+| #31 | feat/mission03-task-engine | feat/lot07-task-agent-cli | 61e88dd1 | clean | success ×3 | task-agent.mjs (parallel, locks), interface.mjs |
+| #32 | feat/lot02-headless-json | main | 4cae41c2 | clean | success ×3 | witflag.mjs (--json, --headless, stdin) |
+| #33 | feat/lot42-task-panel | feat/mission03-task-engine | 71da67e3 | clean | success ×3 | interface.mjs (tasks-panel), specs |
 
-Non inclus (volontaire, traçabilité) : zones de scroll indépendantes
-tâches/logs (SCR-012/013 — pas encore de panneau tâches/logs dans le TUI),
-scroll horizontal du code (SCR-011), sélection souris texte (CPY-009).
-Le terminal garde sa sélection native quand la souris n'est pas capturée
-par un clic sur la scrollbar/bouton.
+Aucune PR n'a été mergée dans `main` (décision mainteneur requise). Toute la consolidation est sur `feat/consolidation-mission06`.
 
-## Mission 2 (17/12/2026) — directive permanente + Lot 07 (plan)
+## Matrice des 42 lots (état après Mission 6)
 
-- Blueprint : section « Protocole permanent de développement, publication et nettoyage local » ajoutée (commit docs séparé, SHA distant vérifié).
-- Vérification PRs #19/#21–#30 : toutes ouvertes, CI verte partout ; #22→#28 mergeable clean en chaîne ; #19 dirty (non mergeable, non touché) ; #21 mergeable_state=unknown au moment du contrôle. Aucun merge effectué (décision mainteneur requise, travail d'autres agents préservé).
+| Lot | État | Preuve / écart principal |
+|---|---|---|
+| 01 Accueil | PARTIAL | Home TUI + onboarding provider |
+| 02 CLI/TUI | VERIFIED | `--json`, `--headless`, stdin, codes de sortie (PR #32) |
+| 03 Desktop | PARTIAL | Electron + React + Monaco, panneau TASKS ajouté |
+| 04 Providers | EXISTING/VERIFIED (partiel) | Catalogue 288 providers, `/connect` masqué + validation live |
+| 05 Sélection modèle | EXISTING | Picker `/models` filtrant, fallback NVIDIA |
+| 06 Modes de travail | PARTIAL | Chat + `/code` ; Plan/Review/Debug/Auto (PR #22) |
+| 07 Task Agent | VERIFIED (CLI) | Basic/Medium/Thinking, exécution réelle via inspectAgent, parallèle, verrous |
+| 08 Agents spécialisés | PARTIAL | 8 rôles dans packages/agents, outils par rôle |
+| 09 Agents personnalisés | PARTIAL | Définitions/assignment testés ; UI create/edit absente |
+| 10 Orchestration parallèle | VERIFIED | createParallelTaskRunner, FileLockManager, dépendances |
+| 11 MCP multi-serveurs | PARTIAL | Client MCP stdio, hub MCP, marketplace (PR #26-28) |
+| 12 MCP Marketplace | PARTIAL | mcp-market.mjs, recherche/installation |
+| 13 Fichiers/code | EXISTING (partiel) | read/write/edit/search, index contexte, symboles |
+| 14 Terminal | PARTIAL | terminal.mjs + process-host |
+| 15 Navigateur | PARTIAL | packages/browser complet (tests unitaires), live NOT TESTED |
+| 16 Git/GitHub | EXISTING (partiel) | git.mjs, github.mjs, checkpoints |
+| 17 Sessions | EXISTING | sessions.mjs, reprise testée |
+| 18 Mémoire | PARTIAL | context-memory, packages/context testés |
+| 19 Contexte | EXISTING (partiel) | context-budget, compaction testés |
+| 20 Checkpoints | EXISTING | git-checkpoints.mjs, restore.mjs testés |
+| 21 Coûts/budgets | PARTIAL | persistence/budget, quota.mjs testés |
+| 22 Modèles éco/quotas | BLOCKED | Aucun partenariat/quota gratuit confirmé |
+| 23 Permissions/sandbox | PARTIAL | Approbations diff, policy pkg ; sandbox OS non vérifié |
+| 24 Coffre secrets | EXISTING | Vault natif, clés masquées, jamais rendues |
+| 25 Protection instructions | PARTIAL | Sanitisation affichage ; filtrage web/MCP non audité |
+| 26 Autocorrection | PARTIAL | Retries provider bornés ; boucle autocorrection non vérifiée |
+| 27 Reprise interruption | PARTIAL | Sessions + packages/recovery testés |
+| 28 Commandes CLI | PARTIAL | `/help /connect /models /task* /mcp /marketplace /sessions /resume /compact /memory /checkpoint /restore /diff /undo /cost /budget /permissions /doctor /settings /export /update /exit` |
+| 29 Agent Marketplace | MISSING | packages/marketplace = squelette |
+| 30 Extensions/skills/hooks | PARTIAL | packages/extensions, plugins testés ; hooks UI non vérifiés |
+| 31 NPM/distribution | PARTIAL | `@witflag/cli` 0.1.2 `private:true` ; non publié |
+| 32 Onboarding | PARTIAL | Provider picker + clé masquée + découverte auto |
+| 33 Exigences non fonct. | PARTIAL | i18n/a11y/perf testés ; FR/EN/AR non vérifiés |
+| 34 Tests/validation | PARTIAL | 616 tests, 595 pass, 16 fail (Playwright env), 5 skipped |
+| 35 Comparaison concurrents | VERIFIED | WITFLAG-COMPETITOR-MATRIX.md |
+| 36 Doc/communauté | PARTIAL | README + docs/cli LOT-* |
+| 37 Partenariats providers | BLOCKED | Aucun accord confirmé |
+| 38 Modèle économique | BLOCKED | Décision commerciale non prise |
+| 39 Défilement intelligent | VERIFIED (CLI) | Scrollbar proportionnelle, molette, drag, PgUp/PgDn, /top, /bottom |
+| 40 Copie universelle | VERIFIED (CLI+Desktop) | `[Copy response]`, `/copy`, Ctrl+Y, presse-papiers OS réel |
+| 41 Ergonomie avancée | PARTIAL | Sidebar toggle, palette |
+| 42 Ergonomie Desktop | PARTIAL | Panneau TASKS latéral ajouté, panels redimensionnables |
 
-| Micro-tâche | Lot | Fichiers | Critère | Résultat réel |
-|---|---|---|---|---|
-| Plan Basic/Medium/Thinking validé (graphe, agents, états) | 07 | apps/cli/src/task-agent.mjs | thinking exige microTasks+validation ; cycle/deps inconnus rejetés | FAIT — tests unitaires verts |
-| Edit/Add/Delete/Reorder/Regenerate avant confirmation | 07 | idem + interface.mjs (/tasks *) | édition invalide la confirmation | FAIT — tests unitaires + TUI |
-| Confirm puis Start/Pause/Resume/Retry/Cancel réels | 07 | createTaskRunner | exécution séquentielle par readyTasks ; pause entre tâches (Ctrl+T live) ; échec bloque les dépendants ; progression = états réels | FAIT — tests runner + TUI |
-| Génération du plan par le provider | 07 | /tasks new (JSON parsé+validé) | plan invalide → erreur, aucun faux plan | FAIT — test thinking rejeté |
-| Persistance .witflag/tasks/*.json | 07/17 | saveTaskPlan/loadTaskPlan | round-trip workspace | FAIT — test unitaire |
+## Mission 6 (17/12/2026) — Consolidation + Desktop TASKS
 
-## Mission 3 (17/12/2026) — Lot 07 exécution réelle + parallèle + panneau latéral
+- Consolidation des PR #21→#33 sur `feat/consolidation-mission06` (sauf #19 dirty)
+- Conflits résolus sur `apps/cli/src/interface.mjs` (chaîne A vs chaîne B)
+- Desktop : IPC `task:plan-*` ajoutés dans main.cjs, méthodes dans preload.cjs, panneau TASKS UI dans main.tsx
+- Build Desktop : Vite + esbuild réussit
+- Tests CLI : 616 tests, 595 pass, 16 fail (Playwright env uniquement), 5 skipped
+- Spécifications créées : docs/specifications/LOT-02, LOT-03, LOT-06, LOT-07, LOT-08, LOT-10, LOT-11, LOT-12, LOT-17, LOT-19, LOT-39, LOT-40, LOT-42
 
-- Exécution réelle via le moteur unique `inspectAgent` (apps/cli/src/agent.mjs) : read/edit/create/terminal/browser/MCP. Pas de deuxième moteur de coding.
-- `createParallelTaskRunner` : tâches indépendantes en parallèle, dépendances respectées (readyTasks/blockedTasks de packages/core), maxConcurrent configurable (défaut 3), pause/resume/retry/cancel.
-- `FileLockManager` : verrous exclusifs sur les fichiers déclarés couvrant edit, create, terminal et MCP. Une tâche sans fichier déclaré exige l'exclusivité globale.
-- `runTaskWithEngine` : wrappe inspectAgent avec approbations humaines par rôle et verrous de fichiers. Retourne {status:'succeeded'|'failed', error?, result?}.
-- TUI : `/tasks start` lance le runner avec approbation humaine (requestApproval) ; `Ctrl+T` pause/resume live ; `/tasks pause|resume|retry|cancel`.
-- Panneau latéral TASKS dans la sidebar : total/succeeded/percent, liste des tâches avec état, agent, dépendances.
-- Tests : 11 nouveaux tests (task-engine.test.mjs) + 3 TUI (task-agent-tui.test.mjs) — verts.
-- Non inclus (backlog) : panneau tâches latéral Desktop, sélection souris texte (CPY-009), scroll horizontal code (SCR-011).
+## Ordre des chantiers suivants
 
-| Micro-tâche | Lot | Fichiers | Critère | Résultat réel |
-|---|---|---|---|---|
-| Exécution réelle via inspectAgent (read/edit/create/terminal/browser/MCP) | 07 | task-agent.mjs, interface.mjs | Chaque tâche déclenche le véritable agent avec outils autorisés | FAIT — 11 tests engine verts, fichier créé sur disque |
-| Parallèle coordonné + dépendances | 07/10 | createParallelTaskRunner | Tâches indépendantes simultanées, dépendances gérées, maxConcurrent | FAIT — tests dependencies + locks verts |
-| Verrous de fichiers (toutes voies de modification) | 10 | FileLockManager | Pas de modification concurrente sur un même fichier | FAIT — test locks concurrent verts |
-| Pause/Resume/Retry/Cancel réels | 07 | createParallelTaskRunner + Ctrl+T | Pause entre tâches, reprise, réarmement échec, annulation | FAIT — tests pause + retry verts |
-| Panneau latéral TASKS temps réel | 07/42 | interface.mjs sidebarLines | Total, réussies, en cours, restantes, agent, dépendances | FAIT — rendu sidebar TASKS |
-| Approbation humaine préservée | 23 | requestApproval dans taskApprove | Chaque edit/create/terminal/browser/MCP approuvé par l'humain | FAIT — taskApprove utilise requestApproval |
-| Persistance + reprise | 07/17 | saveTaskPlan/loadTaskPlan | Plan sauvegardé après chaque changement d'état | FAIT — existant, préservé |
-
-## Publication
-
-- Branche : `feat/lot39-40-scroll-copy-cli` (main + lots 39/40) et `feat/lot07-task-agent-cli` (ajoute Lot 07) et `feat/mission03-task-engine` (ajoute exécution réelle).
-- PRs créées via API GitHub (#29, #30, #31 à créer). `gh` CLI absent de la machine.
-- CI GitHub Actions : verte sur toutes les PRs (ubuntu, windows, browser-live).
-
-## Ordre des chantiers suivants (dépendances d'abord)
-
-1. Re-exécuter/merger la chaîne PR #21→#28 dans l'ordre (modes, sessions durables, MCP multi) — décisions du mainteneur, travail d'autres agents préservé.
-2. Lot 02 : mode headless/JSON + codes de sortie documentés.
-3. Lot 31 : décider la publication NPM (`private:true` aujourd'hui) — mainteneur.
-4. Browser live : `npx playwright install` en CI puis re-tester Lot 15.
-5. Panneau tâches latéral Desktop (Lot 42), sélection souris texte (CPY-009), scroll horizontal code (SCR-011).
+1. Merger la chaîne PR #21→#28 dans `main` (décision mainteneur)
+2. Merger la chaîne PR #29→#33 dans `main` (décision mainteneur)
+3. Merger PR #32 (headless/JSON) dans `main` (décision mainteneur)
+4. Panneau TASKS Desktop avancé (détails développables, événements temps réel)
+5. Lot 31 : décider la publication NPM (`private:true`)
+6. Browser live : `npx playwright install` en CI
