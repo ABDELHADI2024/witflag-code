@@ -90,3 +90,14 @@ kbd{background:#20232b;border:1px solid #404653;border-radius:4px;padding:2px 6p
 .task-title{font-weight:600}
 .custom-agents-panel .agent-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #334155}
 .custom-agents-panel .agent-row:last-child{border-bottom:none}
+/* Mission 08 (M08-A02): resizable Task panel dock. The dock is a flex-row
+   child of section.body between the conversation and the assistant panel:
+   [toggle][resizer][panel]. Collapsing hides the panel (kept mounted, off-
+   flow, so its scroll position survives) without touching the runner. */
+.tasks-dock{display:flex;flex-shrink:0;position:relative;overflow:hidden;border-left:1px solid #343844;background:#191c23;min-width:0}
+.tasks-dock-toggle{width:28px;flex-shrink:0;background:#20232b;border:none;border-right:1px solid #343844;color:#94a3b8;cursor:pointer;font-size:13px;padding:0;border-radius:0}
+.tasks-dock-toggle:hover{color:#e7e9ee;background:#292e38}
+.panel-resizer{width:5px;flex-shrink:0;cursor:col-resize;background:#343844;touch-action:none}
+.panel-resizer:hover,.panel-resizer:focus-visible{background:#55b9ad;outline:none}
+.tasks-dock .tasks-panel{width:auto;flex:1;min-width:0;border-left:none}
+.tasks-dock.collapsed .tasks-panel{position:absolute;top:0;left:28px;height:100%;width:300px;visibility:hidden;pointer-events:none}
