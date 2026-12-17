@@ -34,6 +34,46 @@ function readyTasks(tasks) {
   return tasks.filter((t) => t.state === "pending" && t.dependencies.every((d) => { const dep = tasks.find((x) => x.id === d); return dep && dep.state === "succeeded"; }));
 }
 
+// Mission 08 (M08-A03): a plan order is coherent when every task appears
+// after all of its dependencies and the dependency graph is acyclic. This
+// mirrors the CLI contract (validateTaskPlan + validateGraph) so Desktop and
+// CLI refuse the same inconsistent plans.
+function validateOrder(tasks) {
+  const ids = new Set();
+  for (const t of tasks) {
+    if (ids.has(t.id)) throw Error(`Duplicate task id: ${t.id}`);
+    ids.add(t.id);
+  }
+  const position = new Map(tasks.map((t, i) => [t.id, i]));
+  for (const t of tasks) {
+    for (const d of t.dependencies) {
+      if (!position.has(d)) throw Error(`Task ${t.id} depends on unknown task ${d}`);
+      if (position.get(d) > position.get(t.id)) throw Error(`Task ${t.id} must appear after its dependency ${d}`);
+    }
+  }
+  // Kahn's algorithm for cycle detection.
+  const indegree = new Map(tasks.map((t) => [t.id, 0]));
+  const outgoing = new Map(tasks.map((t) => [t.id, []]));
+  for (const t of tasks) {
+    for (const d of t.dependencies) {
+      if (!outgoing.has(d)) continue;
+      outgoing.get(d).push(t.id);
+      indegree.set(t.id, indegree.get(t.id) + 1);
+    }
+  }
+  const queue = tasks.filter((t) => indegree.get(t.id) === 0).map((t) => t.id);
+  let visited = 0;
+  while (queue.length) {
+    const id = queue.shift();
+    visited++;
+    for (const next of outgoing.get(id)) {
+      indegree.set(next, indegree.get(next) - 1);
+      if (indegree.get(next) === 0) queue.push(next);
+    }
+  }
+  if (visited !== tasks.length) throw Error("Circular dependencies detected");
+}
+
 function planProgress(tasks) {
   const total = tasks.length;
   const by = (s) => tasks.filter((t) => t.state === s).length;
@@ -83,6 +123,9 @@ class TaskPlanRegistry {
       if (t.validation) task.validation = t.validation.map(String);
       return task;
     });
+    // Mission 08 (M08-A03): an inconsistent initial order (a task placed
+    // before its dependency, unknown dependency or cycle) is refused.
+    try { validateOrder(tasks); } catch (e) { throw Error(`Invalid task order: ${e.message}`); }
     const plan = { id, goal: input.goal.trim(), level, status: "draft", createdAt: input.createdAt || new Date().toISOString(), tasks };
     // Re-creating an existing plan id replaces it (draft editing flow); a plan
     // that already left draft is immutable through this path.
@@ -176,7 +219,11 @@ class TaskPlanRegistry {
     }
     if (patch.dependencies !== undefined) {
       if (!Array.isArray(patch.dependencies)) throw Error("Dependencies must be array");
+      const previous = t.dependencies;
       t.dependencies = patch.dependencies.filter((d) => typeof d === "string");
+      // Mission 08 (M08-A03): rewiring dependencies must keep the plan order
+      // coherent (dependencies precede their task, no cycles); roll back on refusal.
+      try { validateOrder(p.tasks); } catch (e) { t.dependencies = previous; throw e; }
     }
     if (patch.files !== undefined) t.files = patch.files;
     if (patch.tools !== undefined) t.tools = patch.tools;
@@ -202,14 +249,31 @@ class TaskPlanRegistry {
     return p;
   }
 
+  // Mission 08 (M08-A03): reordering preserves the task identity and data
+  // (the same object is moved), validates the resulting order (dependencies
+  // must precede their task, no cycles) and invalidates the confirmation —
+  // a confirmed plan returns to draft, exactly like the CLI's assertEditable.
   reorder(planId, fromIndex, toIndex) {
     const p = this.plans.get(planId);
     if (!p) throw Error("Plan not found");
-    if (p.status !== "draft") throw Error("Cannot reorder confirmed plan");
+    if (p.status !== "draft" && p.status !== "confirmed") throw Error("Cannot reorder plan in status " + p.status);
     if (!Number.isSafeInteger(fromIndex) || !Number.isSafeInteger(toIndex)) throw Error("Invalid indices");
     if (fromIndex < 0 || fromIndex >= p.tasks.length || toIndex < 0 || toIndex >= p.tasks.length) throw Error("Index out of range");
+    // Shallow COPY for the rollback: splice mutates the array in place, so a
+    // plain reference would restore the already-mutated order.
+    const snapshot = [...p.tasks];
     const [moved] = p.tasks.splice(fromIndex, 1);
     p.tasks.splice(toIndex, 0, moved);
+    try {
+      validateOrder(p.tasks);
+    } catch (e) {
+      p.tasks = snapshot; // an invalid move never mutates the plan
+      throw e;
+    }
+    if (p.status === "confirmed") {
+      p.status = "draft";
+      this.emit({ type: "plan-unconfirmed", planId: p.id });
+    }
     this.emit({ type: "task-reordered", planId: p.id, progress: planProgress(p.tasks) });
     return p;
   }
@@ -230,6 +294,7 @@ class TaskPlanRegistry {
       if (src.risks) t.risks = src.risks;
       if (src.validation) t.validation = src.validation;
     });
+    try { validateOrder(tasks); } catch (e) { throw Error(`Invalid task order: ${e.message}`); }
     p.tasks = tasks;
     this.emit({ type: "plan-regenerated", planId: p.id, progress: planProgress(p.tasks) });
     return p;
@@ -267,4 +332,4 @@ class TaskPlanRegistry {
   }
 }
 
-module.exports = { TASK_AGENT_ROLES, PLAN_LEVELS, PLAN_STATUSES, newTask, blockedTasks, readyTasks, planProgress, TaskPlanRegistry };
+module.exports = { TASK_AGENT_ROLES, PLAN_LEVELS, PLAN_STATUSES, newTask, blockedTasks, readyTasks, planProgress, validateOrder, TaskPlanRegistry };

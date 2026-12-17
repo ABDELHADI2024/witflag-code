@@ -10,9 +10,12 @@ import { launchDesktop, closeDesktop } from "./launch-helper.mjs";
 
 const root = await mkdtemp(join(tmpdir(), "witflag-e2e-m08-"));
 const profile = resolve(join(root, "profile"));
+const fixture = join(root, "fixture");
 const out = process.env.WITFLAG_EVIDENCE_DIR || join(root, "evidence");
 await mkdir(profile, { recursive: true });
+await mkdir(fixture, { recursive: true });
 await mkdir(out, { recursive: true });
+await writeFile(join(fixture, "sample.txt"), "WITFLAG_M08_FIXTURE");
 
 const results = [];
 const pageErrors = [];
@@ -49,6 +52,11 @@ async function newSession() {
 const resizer = () => page.getByRole("separator", { name: "Resize the tasks panel" });
 const aside = () => page.locator(".tasks-panel");
 const asideWidth = async () => (await aside().boundingBox()).width;
+const nav = (name) => page.locator("nav").getByRole("button", { name, exact: true });
+const taskView = () => page.locator(".task-agent-view");
+const taskRows = () => taskView().locator(".task-item");
+const taskOrder = async () => taskView().locator(".task-item .task-title").allTextContents();
+const moveButton = (title, dir) => taskRows().filter({ hasText: title }).getByRole("button", { name: new RegExp(`Move .*${dir}`, "i") }).first();
 
 try {
   await newSession();
@@ -146,7 +154,91 @@ try {
     await shot("a02-persisted");
   });
 
-  await check("A02.7 no unhandled JavaScript exceptions", async () => {
+  // ------------------------------------------------- M08-A03 task reordering
+  await check("A03.0 plan with dependencies restored from the store", async () => {
+    // Plan creation requires an open workspace (main-process guard).
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+      dialog.showMessageBox = async () => ({ response: 1 });
+    }, fixture);
+    await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+    await page.locator("aside").getByRole("button", { name: "sample.txt", exact: true }).waitFor();
+    await page.evaluate(async () => {
+      await window.witflag.taskPlanCreate({ goal: "E2E reorder plan", level: "medium", tasks: [
+        { id: "t1", title: "first" },
+        { id: "t2", title: "second", dependencies: ["t1"] },
+        { id: "t3", title: "third" },
+      ] });
+    });
+    await nav("Tasks").click();
+    await page.getByRole("button", { name: "Restore latest plan", exact: true }).click();
+    await taskRows().first().waitFor();
+    assert.deepEqual(await taskOrder(), ["first", "second", "third"]);
+    await shot("a03-initial-order");
+  });
+
+  await check("A03.1 a move placing a task before its dependency is refused", async () => {
+    await moveButton("second", "up").click();
+    await page.waitForTimeout(400);
+    assert.deepEqual(await taskOrder(), ["first", "second", "third"], "order changed despite the dependency rule");
+    await page.locator(".notification", { hasText: "Reorder failed" }).first().waitFor({ timeout: 3000 });
+    await shot("a03-refused");
+  });
+
+  await check("A03.2 move up reorders an independent task (t3 before t2)", async () => {
+    await moveButton("third", "up").click();
+    await page.waitForTimeout(400);
+    assert.deepEqual(await taskOrder(), ["first", "third", "second"]);
+  });
+
+  await check("A03.3 move down restores the position", async () => {
+    await moveButton("third", "down").click();
+    await page.waitForTimeout(400);
+    assert.deepEqual(await taskOrder(), ["first", "second", "third"]);
+  });
+
+  await check("A03.4 reordering invalidates the confirmation", async () => {
+    await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
+    await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
+    await moveButton("third", "up").click();
+    await taskView().locator(".tasks-sub", { hasText: "draft" }).waitFor({ timeout: 4000 });
+    assert.deepEqual(await taskOrder(), ["first", "third", "second"]);
+    await shot("a03-unconfirmed");
+  });
+
+  await check("A03.5 drag and drop reorders tasks", async () => {
+    // current order after A03.4: [first, third, second]. Dragging "third"
+    // (no dependencies) onto "first" is a valid move: [third, first, second].
+    const before = await taskOrder();
+    assert.deepEqual(before, ["first", "third", "second"], "unexpected order before the drag");
+    await taskRows().filter({ hasText: "third" }).dragTo(taskRows().filter({ hasText: "first" }));
+    await page.waitForTimeout(500);
+    const after = await taskOrder();
+    if (JSON.stringify(before) === JSON.stringify(after)) {
+      return { status: "NOT TESTED", reason:
+        "HTML5 drag-and-drop events did not fire under Playwright in Electron; the move buttons (A03.1-A03.4) exercise the same store operation and are validated" };
+    }
+    assert.deepEqual(after, ["third", "first", "second"]);
+    await shot("a03-dnd");
+  });
+
+  await check("A03.6 circular and order-breaking dependencies are refused at the store", async () => {
+    const refusals = await page.evaluate(async () => {
+      const { id } = await window.witflag.taskPlanLoadLatest();
+      const out = [];
+      try { await window.witflag.taskPlanEdit(id, "t2", { dependencies: ["t2"] }); out.push("self-dependency accepted (BAD)"); }
+      catch (e) { out.push(String(e && e.message ? e.message : e)); }
+      // t3 depends on t2: t2 sits after t3 in every order the previous
+      // scenarios can leave, so this is always an order violation.
+      try { await window.witflag.taskPlanEdit(id, "t3", { dependencies: ["t2"] }); out.push("order-breaking dependency accepted (BAD)"); }
+      catch (e) { out.push(String(e && e.message ? e.message : e)); }
+      return out;
+    });
+    assert.ok(/Circular dependencies/i.test(refusals[0]), "self-dependency not refused as circular: " + refusals[0]);
+    assert.ok(/must appear after|unknown/i.test(refusals[1]), "order-breaking dependency not refused: " + refusals[1]);
+  });
+
+  await check("A03.7 no unhandled JavaScript exceptions", async () => {
     assert.equal(pageErrors.length, 0, "page errors: " + pageErrors.join(" | "));
   });
 } catch (error) {

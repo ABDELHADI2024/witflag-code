@@ -20,18 +20,24 @@ export interface TaskPanelProps {
   onDelete: (taskId: string) => void;
   onSave: () => void;
   onLoadLatest?: () => void;
+  // Mission 08 (M08-A03): reordering. The store validates the resulting
+  // order (dependencies must precede their task, no cycles) and invalidates
+  // the confirmation; the UI only forwards intent.
+  onReorder?: (from: number, to: number) => void;
 }
 
 // Task Agent view (Lot 07/42): plan creation (Basic/Medium/Thinking), task
 // authoring, confirmation, execution controls, progression, dependencies,
 // results and errors. All state lives in the parent hooks; this component
 // only renders and forwards intent.
-export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPause, onResume, onCancel, onRetry, onEditTitle, onDelete, onSave, onLoadLatest }: TaskPanelProps) {
+export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPause, onResume, onCancel, onRetry, onEditTitle, onDelete, onSave, onLoadLatest, onReorder }: TaskPanelProps) {
   const [goal, setGoal] = useState("");
   const [level, setLevel] = useState<PlanLevel>("medium");
   const [taskTitle, setTaskTitle] = useState("");
   const [taskAgent, setTaskAgent] = useState<string>("executor");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const progress = useMemo(() => {
     const tasks = currentPlan?.tasks ?? [];
@@ -120,13 +126,24 @@ export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPau
             {plan.tasks.length === 0 ? (
               <div className="task-empty"><p>This plan has no tasks yet. Add tasks, then confirm it.</p></div>
             ) : (
-              plan.tasks.map((task) => (
+              plan.tasks.map((task, index) => (
                 <div
                   key={task.id}
-                  className={"task-item task-" + task.state}
+                  className={"task-item task-" + task.state + (dragIndex === index ? " dragging" : "") + (dragOverIndex === index && dragIndex !== null && dragIndex !== index ? " drag-over" : "")}
                   role="button"
                   tabIndex={0}
                   aria-expanded={expanded === task.id}
+                  draggable={editable && !!onReorder}
+                  onDragStart={(e) => { if (!editable || !onReorder) return; setDragIndex(index); e.dataTransfer.setData("text/plain", String(index)); e.dataTransfer.effectAllowed = "move"; }}
+                  onDragOver={(e) => { if (dragIndex === null) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDragOverIndex(index); }}
+                  onDragLeave={() => { setDragOverIndex((v) => (v === index ? null : v)); }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const from = dragIndex ?? Number(e.dataTransfer.getData("text/plain"));
+                    setDragIndex(null); setDragOverIndex(null);
+                    if (editable && onReorder && Number.isInteger(from) && from !== index) onReorder(from, index);
+                  }}
+                  onDragEnd={() => { setDragIndex(null); setDragOverIndex(null); }}
                   onClick={() => setExpanded(expanded === task.id ? null : task.id)}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setExpanded(expanded === task.id ? null : task.id); } }}
                 >
@@ -134,6 +151,12 @@ export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPau
                     <span className="task-mark">{STATE_MARKS[task.state]}</span>
                     <strong>{task.id}</strong> <span className="task-title">{task.title}</span> <span className="task-agent">({task.agent})</span>
                     {task.dependencies.length ? <span className="task-deps">deps:{task.dependencies.join(",")}</span> : null}
+                    {editable && onReorder ? (
+                      <span className="task-move-btns">
+                        <button type="button" className="task-move-btn" aria-label={`Move ${task.id} up`} title="Move up" disabled={index === 0} onClick={(e) => { e.stopPropagation(); onReorder(index, index - 1); }}>↑</button>
+                        <button type="button" className="task-move-btn" aria-label={`Move ${task.id} down`} title="Move down" disabled={index === plan.tasks.length - 1} onClick={(e) => { e.stopPropagation(); onReorder(index, index + 1); }}>↓</button>
+                      </span>
+                    ) : null}
                   </div>
                   {expanded === task.id ? <TaskDetails task={task} /> : null}
                   <TaskActions task={task} plan={plan} onEditTitle={onEditTitle} onRetry={onRetry} onDelete={onDelete} />

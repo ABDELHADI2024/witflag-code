@@ -101,3 +101,8 @@ kbd{background:#20232b;border:1px solid #404653;border-radius:4px;padding:2px 6p
 .panel-resizer:hover,.panel-resizer:focus-visible{background:#55b9ad;outline:none}
 .tasks-dock .tasks-panel{width:auto;flex:1;min-width:0;border-left:none}
 .tasks-dock.collapsed .tasks-panel{position:absolute;top:0;left:28px;height:100%;width:300px;visibility:hidden;pointer-events:none}
+/* Mission 08 (M08-A03): task reordering (move buttons + drag and drop) */
+.task-move-btns{display:inline-flex;gap:2px;margin-left:auto}
+.task-move-btn{font-size:11px;padding:1px 6px;line-height:1.4}
+.task-item.dragging{opacity:.45}
+.task-item.drag-over{border-top:2px solid #55b9ad}

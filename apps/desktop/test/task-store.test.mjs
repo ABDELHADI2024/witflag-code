@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
 
 const desktopDir = fileURLToPath(new URL("../", import.meta.url));
-const { TaskPlanRegistry, planProgress, blockedTasks, readyTasks, newTask } = await import(pathToFileURL(join(desktopDir, "task-store.cjs")).href);
+const { TaskPlanRegistry, planProgress, blockedTasks, readyTasks, newTask, validateOrder } = await import(pathToFileURL(join(desktopDir, "task-store.cjs")).href);
 
 function draft(planId = "p1", tasks = []) {
   const reg = new TaskPlanRegistry({ emit: () => {} });
@@ -142,7 +142,7 @@ test("deleteTask refuses tasks with dependents", () => {
   assert.equal(reg.get(planId).tasks.length, 1);
 });
 
-test("reorder and regenerate are draft-only", () => {
+test("reorder and regenerate guards (Mission 08 A03 semantics)", () => {
   const { reg, planId } = draft("p9", [
     { id: "t1", title: "one" },
     { id: "t2", title: "two" },
@@ -156,8 +156,84 @@ test("reorder and regenerate are draft-only", () => {
   assert.equal(reg.get(planId).tasks[0].objective, "obj");
   assert.throws(() => reg.regenerate(planId, []), /Invalid tasks/);
   reg.confirm(planId);
+  // regenerate stays draft-only
   assert.throws(() => reg.regenerate(planId, [{ id: "x", title: "y" }]), /Cannot regenerate confirmed plan/);
-  assert.throws(() => reg.reorder(planId, 0, 0), /Cannot reorder confirmed plan/);
+});
+
+test("A03: reorder preserves task identity and data", () => {
+  const { reg, planId } = draft("p12", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two", objective: "keep me" },
+    { id: "t3", title: "three" },
+  ]);
+  reg.reorder(planId, 1, 2);
+  const moved = reg.get(planId).tasks.find((t) => t.id === "t2");
+  assert.equal(moved.title, "two");
+  assert.equal(moved.objective, "keep me");
+  assert.equal(moved.state, "pending");
+  assert.deepEqual(reg.get(planId).tasks.map((t) => t.id), ["t1", "t3", "t2"]);
+});
+
+test("A03: reorder invalidates the confirmation (confirmed -> draft)", () => {
+  const { reg, planId, events } = draft("p13", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two" },
+  ]);
+  reg.confirm(planId);
+  events.length = 0;
+  reg.reorder(planId, 0, 1);
+  assert.equal(reg.get(planId).status, "draft");
+  assert.ok(events.some((e) => e.type === "plan-unconfirmed"));
+  assert.ok(events.some((e) => e.type === "task-reordered"));
+});
+
+test("A03: reorder refuses an order placing a task before its dependency", () => {
+  const { reg, planId } = draft("p14", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two", dependencies: ["t1"] },
+  ]);
+  assert.throws(() => reg.reorder(planId, 1, 0), /must appear after its dependency/);
+  // the refused move left the plan untouched
+  assert.deepEqual(reg.get(planId).tasks.map((t) => t.id), ["t1", "t2"]);
+  // moving the dependency to the end is also refused (it would precede nothing
+  // but breaks t2's ordering): t2 must stay after t1
+  assert.deepEqual(reg.get(planId).tasks.map((t) => t.id), ["t1", "t2"]);
+});
+
+test("A03: reorder is refused once execution started", () => {
+  const { reg, planId } = draft("p15", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two" },
+  ]);
+  reg.confirm(planId);
+  reg.start(planId);
+  assert.throws(() => reg.reorder(planId, 0, 1), /Cannot reorder plan in status running/);
+});
+
+test("A03: circular and unknown dependencies are refused", () => {
+  const { reg, planId } = draft("p16", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two", dependencies: ["t1"] },
+  ]);
+  // t1 depends on t2 (which comes later) -> order violation, rolled back
+  assert.throws(() => reg.editTask(planId, "t1", { dependencies: ["t2"] }), /must appear after its dependency/);
+  assert.deepEqual(reg.get(planId).tasks.find((t) => t.id === "t1").dependencies, []);
+  // unknown dependency
+  assert.throws(() => reg.editTask(planId, "t1", { dependencies: ["ghost"] }), /unknown task ghost/);
+  // self-dependency -> cycle
+  assert.throws(() => reg.editTask(planId, "t2", { dependencies: ["t2"] }), /Circular dependencies/);
+  // createPlan refuses an inconsistent initial order
+  assert.throws(() => reg.createPlan({ id: "p16b", goal: "g", level: "medium", tasks: [{ id: "a", title: "a", dependencies: ["b"] }, { id: "b", title: "b" }] }), /Invalid task order/);
+});
+
+test("A03: validateOrder accepts a valid topological order", () => {
+  const tasks = [
+    { id: "a", dependencies: [] },
+    { id: "b", dependencies: ["a"] },
+    { id: "c", dependencies: ["a", "b"] },
+  ];
+  assert.doesNotThrow(() => validateOrder(tasks));
+  assert.throws(() => validateOrder([tasks[2], tasks[1], tasks[0]]), /must appear after/);
 });
 
 test("re-creating a plan id only works while draft", () => {
