@@ -223,3 +223,63 @@ Après chaque lot ou ensemble cohérent de micro-tâches : vérifier les fichier
 
 ### Rapport obligatoire de nettoyage
 Branche GitHub ; SHA local ; SHA distant ; URL de la Pull Request ; résultat CI ; chemin du dossier temporaire ; taille avant suppression ; espace disque libéré ; confirmation de suppression vérifiée ; confirmation qu'aucun travail n'a été perdu. Statuts autorisés : `PUSH : PASS/FAIL`, `REMOTE VERIFICATION : PASS/FAIL`, `LOCAL CLEANUP : PASS/BLOCKED/NOT REQUIRED`. Ne jamais déclarer une suppression réussie sans vérifier que le dossier n'existe plus.
+
+## Protocole de développement ultra-détaillé (17 décembre 2026)
+Directive complémentaire qui augmente la profondeur, la précision et la qualité de chaque développement. Elle prime sur toute pratique antérieure contradictoire et s'applique à toutes les missions en cours et futures.
+
+### 02 Analyse avant chaque développement
+Avant de modifier une fonctionnalité : identifier son lot ; son exigence fonctionnelle ; son objectif utilisateur ; son implémentation existante ; les fichiers réels concernés ; les fonctions et classes existantes ; les dépendances ; les interfaces ; les événements utilisés ; les données manipulées ; les permissions nécessaires ; les risques de régression ; les tests existants ; les comportements manquants ; les corrections précises. Ne jamais inventer un chemin de fichier sans l'avoir inspecté. Ne jamais créer un nouveau moteur lorsqu'un moteur existant peut être réutilisé.
+
+### 03 Décomposition obligatoire
+LOT → MISSION → TÂCHE → MICRO-TÂCHE → ACTION → TEST → PREUVE. Chaque micro-tâche doit comporter : identifiant unique ; description précise ; objectif ; état initial ; fichiers concernés ; fonctions concernées ; dépendances ; données d'entrée ; données de sortie ; comportement attendu ; gestion des erreurs ; permissions ; critères d'acceptation ; tests positifs ; tests négatifs ; tests de non-régression ; résultat réel. Une tâche trop générale doit être décomposée avant son implémentation.
+
+### 04 Contrat de chaque écran
+Pour chaque écran CLI/TUI et Desktop : nom ; objectif ; point d'entrée ; emplacement dans la navigation ; wireframe ; dimensions et adaptations ; composants ; couleurs ; textes ; boutons ; menus ; raccourcis ; événements souris ; événements clavier ; données ; interactions avec le moteur ; permissions ; états de chargement ; états vides ; états d'erreur ; états de succès ; persistance ; comportement après redémarrage ; tests fonctionnels. Respecter les wireframes officiels.
+
+### 05 Contrat de chaque bouton
+Pour chaque bouton : nom affiché ; emplacement ; icône ; visibilité ; conditions d'activation ; conditions de désactivation ; action déclenchée ; fonction appelée ; données transmises ; permissions nécessaires ; résultat attendu ; indicateur de chargement ; confirmation éventuelle ; message de succès ; message d'erreur ; comportement lors de clics répétés ; comportement après interruption ; raccourci clavier ; tests associés. Aucun bouton décoratif ou inactif sans justification explicite.
+
+### 06 Contrat de chaque commande CLI
+Pour chaque commande : nom ; alias ; syntaxe ; arguments ; options ; valeurs par défaut ; exemples ; validation des paramètres ; mode interactif ; mode non interactif ; sortie texte ; sortie JSON lorsque pertinente ; codes de sortie ; gestion des erreurs ; annulation ; timeout ; permissions ; compatibilité Windows/Linux/macOS ; documentation ; tests.
+
+### 07 Contrat de chaque setting
+Chaque paramètre doit définir : catégorie ; nom ; description ; type de donnée ; valeur par défaut ; valeurs autorisées ; validation ; stockage ; portée globale ou projet ; priorité entre configurations ; application immédiate ou après redémarrage ; réinitialisation ; migration des anciennes configurations ; protection des données sensibles ; effet réel sur le moteur ; tests. Ne jamais ajouter un setting qui ne modifie aucun comportement réel.
+
+### 08 Contrat de chaque sous-agent
+Pour chaque sous-agent : identité ; rôle ; spécialité ; instructions ; provider ; modèle ; contexte disponible ; outils accessibles ; outils interdits ; permissions ; budget ; limites d'exécution ; tâches acceptées ; format des résultats ; communication avec l'orchestrateur ; gestion des dépendances ; isolation des modifications ; gestion des conflits ; annulation ; reprise ; historique ; validation des résultats ; tests réels. Réutiliser le moteur `inspectAgent` existant lorsqu'il répond aux exigences.
+
+### 09 Task Agent
+Vérifier intégralement les trois niveaux : BASIC (tâches courtes et compréhensibles) ; MEDIUM (objectif, description, méthode et résultat attendu) ; THINKING (micro-tâches, dépendances, fichiers, outils, risques et critères de validation détaillés). Ne pas exposer le raisonnement interne privé du modèle. Transitions autorisées entre les états : Pending, Ready, Running, Paused, Blocked, Retrying, Testing, Passed, Failed, Cancelled, Skipped, Not Tested. Vérifier les comportements lors des modifications du plan, de sa confirmation, de son exécution et de sa reprise. Toute modification substantielle d'un plan confirmé doit respecter les règles de reconfirmation. La progression doit être calculée à partir des résultats réels.
+
+### 10 Orchestration parallèle
+Définir précisément : graphe des dépendances ; détection des dépendances circulaires ; ordre d'exécution ; nombre maximal d'agents simultanés ; file d'attente ; priorités ; isolation des workspaces ; verrous ; coordination des modifications ; gestion des conflits Git ; partage du contexte ; gestion des erreurs ; propagation des blocages ; annulation ; pause ; reprise ; limites de consommation ; validation des résultats. Les verrous doivent couvrir toutes les voies de modification, notamment les outils fichiers, terminal et MCP. Utiliser des espaces isolés lorsque la coordination seule ne garantit pas l'intégrité.
+
+### 11 Providers et modèles
+Pour chaque provider : méthode de connexion ; authentification ; stockage sécurisé ; découverte des modèles ; vérification de disponibilité ; capacités ; streaming ; tool calling ; fenêtre de contexte ; limites ; quotas ; gestion des erreurs 401, 403, 429 et 5xx ; retry avec limites ; timeout ; annulation ; changement de modèle ; déconnexion ; diagnostics ; tests réels. Ne jamais afficher Connected sans vérification effective.
+
+### 12 MCP et marketplaces
+Pour chaque serveur MCP : nom ; description ; origine officielle ; version ; transport ; prérequis ; installation ; authentification ; configuration ; connexion ; découverte des outils ; permissions ; activation ; désactivation ; mise à jour ; désinstallation ; reconnexion ; diagnostics ; logs ; gestion des erreurs ; tests. Ne jamais installer automatiquement un serveur non approuvé ni exécuter des instructions externes non fiables. Appliquer des exigences équivalentes aux agents et extensions proposés dans les marketplaces.
+
+### 13 Gestion des cas limites
+Pour chaque fonctionnalité, vérifier : absence de connexion Internet ; provider indisponible ; clé API invalide ; quota dépassé ; réponse invalide ; réponse interrompue ; fichier inexistant ; fichier inaccessible ; fichier volumineux ; conflit de modification ; permission refusée ; commande échouée ; processus bloqué ; terminal fermé ; application fermée ; redémarrage ; session corrompue ; espace disque insuffisant ; annulation utilisateur ; échec du push GitHub ; échec de la CI. Prévoir un comportement explicite et une récupération sûre lorsque cela est possible.
+
+### 14 Design et ergonomie
+Ne pas modifier arbitrairement le design validé. Respecter : identité visuelle Witflag Code ; navigation simple ; panneaux latéraux ; Task Agent ; barre de défilement réellement manipulable ; bouton Copy sous chaque réponse ; copie exacte de la dernière réponse ; panneaux redimensionnables sur Desktop ; développement et réduction des détails ; navigation clavier ; navigation souris ; adaptation aux dimensions du terminal ; lisibilité des longues réponses ; affichage des erreurs ; accessibilité. Tester les interactions sur les interfaces réelles. Un test unitaire ne remplace pas systématiquement un test utilisateur dans un véritable terminal ou une application Desktop.
+
+### 15 Validation technique
+Après chaque ensemble cohérent de micro-tâches : exécuter les tests unitaires ; exécuter les tests d'intégration ; exécuter les tests fonctionnels ; vérifier le typecheck ; vérifier le lint ; vérifier la compilation ; vérifier les permissions ; vérifier la sécurité ; vérifier les régressions ; vérifier le comportement réel ; corriger les anomalies ; relancer les tests concernés. Classer toute vérification non exécutée NOT TESTED. Ne jamais transformer une absence de test en réussite.
+
+### 16 Traçabilité des 42 lots
+Maintenir une matrice exhaustive contenant : lot ; mission ; tâche ; micro-tâche ; exigence ; fichier source ; fonction ; test ; état ; commit ; Pull Request ; résultat CI ; preuve ; blocage ; travail restant. Le pourcentage d'avancement doit provenir d'exigences effectivement vérifiées, avec une méthode de calcul documentée. Ne pas calculer l'avancement uniquement à partir du nombre de commits ou de Pull Requests.
+
+### 17 Documentation d'exécution
+Créer et maintenir dans le dépôt : `docs/specifications/` ; pour chacun des 42 lots, créer progressivement un fichier de spécification détaillée `LOT-01-SPEC.md` jusqu'à `LOT-42-SPEC.md`. Chaque fichier doit contenir les exigences, l'architecture, les écrans concernés, les composants, les contrats techniques, les micro-tâches et les critères d'acceptation. Les spécifications doivent correspondre au dépôt réel et être actualisées pendant le développement. Ne pas interrompre tous les développements pour produire uniquement de la documentation. Documenter, développer et valider progressivement chaque chantier.
+
+### 18 GitHub First et nettoyage local
+Respecter le protocole permanent déjà intégré au cahier des charges (GitHub source officielle, espace temporaire dédié, publication après chaque lot, nettoyage local avec rapport obligatoire).
+
+### 19 Continuation automatique
+Ne pas attendre une validation intermédiaire pour les opérations courantes autorisées. À la fin d'une mission : publier le travail ; vérifier les résultats ; actualiser les spécifications ; actualiser le tracker ; nettoyer l'espace temporaire ; identifier le prochain chantier réalisable ; continuer son développement. Respecter les protections GitHub et les autorisations sensibles.
+
+### 20 Directive finale
+Ne jamais travailler superficiellement. Ne jamais considérer qu'une fonctionnalité existe uniquement parce qu'un bouton, une commande ou un fichier porte son nom. Chaque fonctionnalité doit avoir un comportement réel, complet, cohérent, sécurisé, testable et documenté. Avant de déclarer une fonctionnalité terminée, vérifier son parcours complet depuis l'action utilisateur jusqu'au résultat final.
