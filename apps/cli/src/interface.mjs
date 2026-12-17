@@ -29,7 +29,7 @@ import { lazyVault } from './vault.mjs';
 import { terminalText } from './tui-status.mjs';
 import { copyToClipboard, assistantResponses, extractCodeBlocks } from './clipboard.mjs';
 import { clampOffset, scrollbarGeometry, offsetForTrackRow, isAtBottom, parseSgrMouse } from './scroll.mjs';
-import { parseGeneratedPlan, planPrompt, renderTaskPlan, planProgress, confirmPlan, addTask, editTask, deleteTask, reorderTask, createTaskRunner, saveTaskPlan, loadTaskPlan, TASK_LEVELS } from './task-agent.mjs';
+import { parseGeneratedPlan, planPrompt, renderTaskPlan, planProgress, confirmPlan, addTask, editTask, deleteTask, reorderTask, createTaskRunner, createParallelTaskRunner, runTaskWithEngine, FileLockManager, saveTaskPlan, loadTaskPlan, TASK_LEVELS, TASK_AGENTS } from './task-agent.mjs';
 
 const failureReasons = {
   authentication: 'Authentication failed',
@@ -159,7 +159,7 @@ export async function runInterface({
     files: new Map(), // path -> 'proposed' | 'modified' (this session only)
     diffPanel: null, // {path, lines, scroll} while an approval is pending
     scrollOffset: null, followBottom: true, dragScroll: null, layout: null, // Lot 39 scroll state
-    taskPlan: null, taskLevel: 'medium', taskRunner: null, // Lot 07 Task Agent state
+    taskPlan: null, taskLevel: 'medium', taskRunner: null, fileLocks: null, // Lot 07 Task Agent state
   };
   const doCopy = async text => {
     try {
@@ -283,6 +283,16 @@ export async function runInterface({
       const marker = kind === 'modified' ? '●' : '◌';
       const word = kind === 'modified' ? 'modified' : 'proposed';
       lines.push(`${marker} ${terminalText(path)} ${paintHex(word, kind === 'modified' ? THEME.success : THEME.warning)}`);
+    }
+    if (state.taskPlan) {
+      const p = planProgress(state.taskPlan);
+      lines.push('');
+      lines.push(paintHex(`TASKS · ${p.succeeded}/${p.total} (${p.percent}%)`, THEME.primary));
+      state.taskPlan.tasks.slice(0, 5).forEach(t => {
+        const mark = { succeeded: '✓', failed: '✗', running: '▶', pending: '○', blocked: '⊘', cancelled: '✕' }[t.state];
+        lines.push(`${mark} ${t.id} ${terminalText(t.title).slice(0, 14)}${t.dependencies.length ? `↑${t.dependencies.join(',')}` : ''}`);
+      });
+      if (state.taskPlan.tasks.length > 5) lines.push(`  …+${state.taskPlan.tasks.length - 5}`);
     }
     lines.push('');
     lines.push(paintHex('SAVED SESSIONS', THEME.primary));
@@ -844,16 +854,37 @@ export async function runInterface({
         if (op === 'start') {
           if (!state.model) { say('system', 'Choose a model with /models first'); return; }
           const plan = state.taskPlan;
+          if (!plan) { say('error', 'No plan — /tasks new <goal> first'); return; }
           const controller = new AbortController(); state.active = controller;
           state.busy = true; state.status = 'Task Agent running… (ctrl+t pause · esc cancel)'; render();
+          if (!state.fileLocks) state.fileLocks = new FileLockManager();
           const persistPlan = p2 => { if (state.workspace) { try { saveTaskPlan(state.workspace, p2); } catch {} } };
-          const runner = createTaskRunner(plan, async (prompt) => {
-            let text = '';
-            await request({ provider: state.provider, model: state.model, prompt, history: [], signal: controller.signal, onText: t => { text += t; } });
-            return text;
+          const taskApprove = {
+            approveEdit: async (proposal) => {
+              const text = `Edit ${proposal.name}\nExpected:\n${String(proposal.expected).slice(0, 2000)}\nReplacement:\n${String(proposal.replacement).slice(0, 2000)}`;
+              return requestApproval(proposal.name, text, proposal.name);
+            },
+            approveCreate: async (creation) => {
+              const text = `Create ${creation.name}\n${String(creation.content).slice(0, 4000)}`;
+              return requestApproval(creation.name, text, creation.name);
+            },
+            approveTerminal: async (cmd) => {
+              const text = `${cmd.executable} ${String(cmd.args ?? []).join(' ')}`;
+              return requestApproval('terminal', text);
+            },
+            approveBrowser: async (req) => requestApproval('browser', String(req.url ?? '')),
+            approveMcp: async (req) => requestApproval('mcp', `${String(req.tool ?? '')} ${String(req.input ?? '')}`),
+          };
+          const runner = createParallelTaskRunner(plan, async (_prompt, task) => {
+            return runTaskWithEngine({
+              workspace: state.workspace, provider: state.provider, model: state.model, plan, task,
+              approve: taskApprove, fileLocks: state.fileLocks, taskId: task.id, signal: controller.signal, request,
+            });
           }, {
+            maxConcurrent: 3,
             onEvent: t => { const p = planProgress(plan); state.status = `Task ${t.id}: ${t.state} · ${p.succeeded}/${p.total}`; say('system', `[task ${t.id}] ${t.state}${t.error ? ` — ${t.error}` : ''}`); },
             onSave: p2 => persistPlan(p2),
+            fileLocks: state.fileLocks,
           });
           state.taskRunner = runner;
           try { await runner.start(); showPlan(); }

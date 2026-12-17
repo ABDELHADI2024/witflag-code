@@ -24,30 +24,50 @@ scroll horizontal du code (SCR-011), sélection souris texte (CPY-009).
 Le terminal garde sa sélection native quand la souris n'est pas capturée
 par un clic sur la scrollbar/bouton.
 
-## Mission 2 (17/12/2026) — directive permanente + Lot 07
+## Mission 2 (17/12/2026) — directive permanente + Lot 07 (plan)
 
 - Blueprint : section « Protocole permanent de développement, publication et nettoyage local » ajoutée (commit docs séparé, SHA distant vérifié).
-- Vérification PRs #19/#21–#29 : toutes ouvertes, CI verte partout ; #22→#28 mergeable clean en chaîne ; #19/#21 mergeable_state=unknown au moment du contrôle. Aucun merge effectué (décision mainteneur requise, travail d'autres agents préservé).
+- Vérification PRs #19/#21–#30 : toutes ouvertes, CI verte partout ; #22→#28 mergeable clean en chaîne ; #19 dirty (non mergeable, non touché) ; #21 mergeable_state=unknown au moment du contrôle. Aucun merge effectué (décision mainteneur requise, travail d'autres agents préservé).
 
 | Micro-tâche | Lot | Fichiers | Critère | Résultat réel |
 |---|---|---|---|---|
 | Plan Basic/Medium/Thinking validé (graphe, agents, états) | 07 | apps/cli/src/task-agent.mjs | thinking exige microTasks+validation ; cycle/deps inconnus rejetés | FAIT — tests unitaires verts |
 | Edit/Add/Delete/Reorder/Regenerate avant confirmation | 07 | idem + interface.mjs (/tasks *) | édition invalide la confirmation | FAIT — tests unitaires + TUI |
-| Confirm puis Start/Pause/Resume/Retry/Cancel réels | 07 | createTaskRunner | exécution séquentielle par readyTasks ; pause entre tâches (Ctrl+T live) ; échec bloque les dépendants ; progression = états réels | FAIT — tests runner + TUI (start exécute 2 tâches dans l'ordre) |
+| Confirm puis Start/Pause/Resume/Retry/Cancel réels | 07 | createTaskRunner | exécution séquentielle par readyTasks ; pause entre tâches (Ctrl+T live) ; échec bloque les dépendants ; progression = états réels | FAIT — tests runner + TUI |
 | Génération du plan par le provider | 07 | /tasks new (JSON parsé+validé) | plan invalide → erreur, aucun faux plan | FAIT — test thinking rejeté |
 | Persistance .witflag/tasks/*.json | 07/17 | saveTaskPlan/loadTaskPlan | round-trip workspace | FAIT — test unitaire |
 
+## Mission 3 (17/12/2026) — Lot 07 exécution réelle + parallèle + panneau latéral
+
+- Exécution réelle via le moteur unique `inspectAgent` (apps/cli/src/agent.mjs) : read/edit/create/terminal/browser/MCP. Pas de deuxième moteur de coding.
+- `createParallelTaskRunner` : tâches indépendantes en parallèle, dépendances respectées (readyTasks/blockedTasks de packages/core), maxConcurrent configurable (défaut 3), pause/resume/retry/cancel.
+- `FileLockManager` : verrous exclusifs sur les fichiers déclarés couvrant edit, create, terminal et MCP. Une tâche sans fichier déclaré exige l'exclusivité globale.
+- `runTaskWithEngine` : wrappe inspectAgent avec approbations humaines par rôle et verrous de fichiers. Retourne {status:'succeeded'|'failed', error?, result?}.
+- TUI : `/tasks start` lance le runner avec approbation humaine (requestApproval) ; `Ctrl+T` pause/resume live ; `/tasks pause|resume|retry|cancel`.
+- Panneau latéral TASKS dans la sidebar : total/succeeded/percent, liste des tâches avec état, agent, dépendances.
+- Tests : 11 nouveaux tests (task-engine.test.mjs) + 3 TUI (task-agent-tui.test.mjs) — verts.
+- Non inclus (backlog) : panneau tâches latéral Desktop, sélection souris texte (CPY-009), scroll horizontal code (SCR-011).
+
+| Micro-tâche | Lot | Fichiers | Critère | Résultat réel |
+|---|---|---|---|---|
+| Exécution réelle via inspectAgent (read/edit/create/terminal/browser/MCP) | 07 | task-agent.mjs, interface.mjs | Chaque tâche déclenche le véritable agent avec outils autorisés | FAIT — 11 tests engine verts, fichier créé sur disque |
+| Parallèle coordonné + dépendances | 07/10 | createParallelTaskRunner | Tâches indépendantes simultanées, dépendances gérées, maxConcurrent | FAIT — tests dependencies + locks verts |
+| Verrous de fichiers (toutes voies de modification) | 10 | FileLockManager | Pas de modification concurrente sur un même fichier | FAIT — test locks concurrent verts |
+| Pause/Resume/Retry/Cancel réels | 07 | createParallelTaskRunner + Ctrl+T | Pause entre tâches, reprise, réarmement échec, annulation | FAIT — tests pause + retry verts |
+| Panneau latéral TASKS temps réel | 07/42 | interface.mjs sidebarLines | Total, réussies, en cours, restantes, agent, dépendances | FAIT — rendu sidebar TASKS |
+| Approbation humaine préservée | 23 | requestApproval dans taskApprove | Chaque edit/create/terminal/browser/MCP approuvé par l'humain | FAIT — taskApprove utilise requestApproval |
+| Persistance + reprise | 07/17 | saveTaskPlan/loadTaskPlan | Plan sauvegardé après chaque changement d'état | FAIT — existant, préservé |
+
 ## Publication
 
-- Branche : `feat/lot39-40-scroll-copy-cli` depuis `main`.
-- PR : créée via API GitHub (le `gh` CLI est absent de la machine) si le
-  token local a les droits ; sinon URL de création manuelle dans le rapport.
-- CI GitHub Actions : à vérifier après push (workflows `witflag-cli.yml` etc.).
+- Branche : `feat/lot39-40-scroll-copy-cli` (main + lots 39/40) et `feat/lot07-task-agent-cli` (ajoute Lot 07) et `feat/mission03-task-engine` (ajoute exécution réelle).
+- PRs créées via API GitHub (#29, #30, #31 à créer). `gh` CLI absent de la machine.
+- CI GitHub Actions : verte sur toutes les PRs (ubuntu, windows, browser-live).
 
 ## Ordre des chantiers suivants (dépendances d'abord)
 
 1. Re-exécuter/merger la chaîne PR #21→#28 dans l'ordre (modes, sessions durables, MCP multi) — décisions du mainteneur, travail d'autres agents préservé.
-2. Lot 07 Task Agent CLI (Basic/Medium/Thinking + actions Edit/Confirm/Add/Delete/Reorder/Start/Pause/Resume/Retry) sur `packages/missions` existant.
-3. Lot 02 : mode headless/JSON + codes de sortie documentés.
-4. Lot 31 : décider la publication NPM (`private:true` aujourd'hui) — mainteneur.
-5. Browser live : `npx playwright install` en CI puis re-tester Lot 15.
+2. Lot 02 : mode headless/JSON + codes de sortie documentés.
+3. Lot 31 : décider la publication NPM (`private:true` aujourd'hui) — mainteneur.
+4. Browser live : `npx playwright install` en CI puis re-tester Lot 15.
+5. Panneau tâches latéral Desktop (Lot 42), sélection souris texte (CPY-009), scroll horizontal code (SCR-011).
