@@ -24,6 +24,19 @@ scroll horizontal du code (SCR-011), sélection souris texte (CPY-009).
 Le terminal garde sa sélection native quand la souris n'est pas capturée
 par un clic sur la scrollbar/bouton.
 
+## Mission 2 (17/12/2026) — directive permanente + Lot 07
+
+- Blueprint : section « Protocole permanent de développement, publication et nettoyage local » ajoutée (commit docs séparé, SHA distant vérifié).
+- Vérification PRs #19/#21–#29 : toutes ouvertes, CI verte partout ; #22→#28 mergeable clean en chaîne ; #19/#21 mergeable_state=unknown au moment du contrôle. Aucun merge effectué (décision mainteneur requise, travail d'autres agents préservé).
+
+| Micro-tâche | Lot | Fichiers | Critère | Résultat réel |
+|---|---|---|---|---|
+| Plan Basic/Medium/Thinking validé (graphe, agents, états) | 07 | apps/cli/src/task-agent.mjs | thinking exige microTasks+validation ; cycle/deps inconnus rejetés | FAIT — tests unitaires verts |
+| Edit/Add/Delete/Reorder/Regenerate avant confirmation | 07 | idem + interface.mjs (/tasks *) | édition invalide la confirmation | FAIT — tests unitaires + TUI |
+| Confirm puis Start/Pause/Resume/Retry/Cancel réels | 07 | createTaskRunner | exécution séquentielle par readyTasks ; pause entre tâches (Ctrl+T live) ; échec bloque les dépendants ; progression = états réels | FAIT — tests runner + TUI (start exécute 2 tâches dans l'ordre) |
+| Génération du plan par le provider | 07 | /tasks new (JSON parsé+validé) | plan invalide → erreur, aucun faux plan | FAIT — test thinking rejeté |
+| Persistance .witflag/tasks/*.json | 07/17 | saveTaskPlan/loadTaskPlan | round-trip workspace | FAIT — test unitaire |
+
 ## Publication
 
 - Branche : `feat/lot39-40-scroll-copy-cli` depuis `main`.

@@ -29,6 +29,7 @@ import { lazyVault } from './vault.mjs';
 import { terminalText } from './tui-status.mjs';
 import { copyToClipboard, assistantResponses, extractCodeBlocks } from './clipboard.mjs';
 import { clampOffset, scrollbarGeometry, offsetForTrackRow, isAtBottom, parseSgrMouse } from './scroll.mjs';
+import { parseGeneratedPlan, planPrompt, renderTaskPlan, planProgress, confirmPlan, addTask, editTask, deleteTask, reorderTask, createTaskRunner, saveTaskPlan, loadTaskPlan, TASK_LEVELS } from './task-agent.mjs';
 
 const failureReasons = {
   authentication: 'Authentication failed',
@@ -99,6 +100,7 @@ const HELP = [
   '/login PROVIDER  store an API key (masked input)',
   '/connect [PROVIDER] connect a provider: masked key, live test, then /models',
   '/code TASK       run the coding agent on the workspace (diff approval in-interface)',
+  '/tasks [cmd]     Task Agent: new GOAL · level basic|medium|thinking · add/edit/desc/delete/reorder · confirm · start · pause · resume · retry ID · cancel · save · load ID · show (ctrl+t pause/resume live)',
   '/sessions        reopen a saved session (same provider/model)',
   '/sidebar         toggle the session sidebar',
   '/clear           clear conversation',
@@ -114,6 +116,9 @@ const PALETTE = [
   { label: '/model …', hint: 'switch model by id', run: 'prefill:/model ' },
   { label: '/connect', hint: 'connect provider + API key', run: 'submit:/connect' },
   { label: '/code …', hint: 'run the coding agent', run: 'prefill:/code ' },
+  { label: '/tasks new …', hint: 'Task Agent: generate a plan', run: 'prefill:/tasks new ' },
+  { label: '/tasks confirm', hint: 'confirm the draft plan', run: 'submit:/tasks confirm' },
+  { label: '/tasks start', hint: 'execute the confirmed plan', run: 'submit:/tasks start' },
   { label: '/providers', hint: 'list providers', run: 'submit:/providers' },
   { label: '/sessions', hint: 'reopen a saved session', run: 'submit:/sessions' },
   { label: '/sidebar', hint: 'toggle session sidebar (ctrl+b)', run: 'submit:/sidebar' },
@@ -154,6 +159,7 @@ export async function runInterface({
     files: new Map(), // path -> 'proposed' | 'modified' (this session only)
     diffPanel: null, // {path, lines, scroll} while an approval is pending
     scrollOffset: null, followBottom: true, dragScroll: null, layout: null, // Lot 39 scroll state
+    taskPlan: null, taskLevel: 'medium', taskRunner: null, // Lot 07 Task Agent state
   };
   const doCopy = async text => {
     try {
@@ -761,6 +767,103 @@ export async function runInterface({
       if (!rest) { say('error', 'Usage: /code <task>'); return; }
       void runCode(rest); return;
     }
+    if (cmd === '/tasks') {
+      const [op, ...opRest] = restParts;
+      const arg = opRest.join(' ');
+      const needPlan = () => { if (!state.taskPlan) { say('error', 'No plan yet — /tasks new <goal> creates one'); return false; } return true; };
+      const showPlan = () => say('system', renderTaskPlan(state.taskPlan));
+      const persist = () => { if (state.workspace) { try { saveTaskPlan(state.workspace, state.taskPlan); } catch {} } };
+      try {
+        if (!op || op === 'show') {
+          if (!needPlan()) return;
+          showPlan(); return;
+        }
+        if (op === 'level') {
+          if (!TASK_LEVELS.includes(arg)) { say('error', 'Usage: /tasks level basic|medium|thinking'); return; }
+          state.taskLevel = arg; say('system', `Task Agent level: ${arg} (applies to the next generated plan)`); return;
+        }
+        if (op === 'new') {
+          if (!state.model) { say('system', 'Choose a model with /models first'); return; }
+          if (!arg) { say('error', 'Usage: /tasks new <goal>'); return; }
+          state.busy = true; state.status = 'Planning…'; render();
+          const controller = new AbortController(); state.active = controller;
+          try {
+            let text = '';
+            await request({ provider: state.provider, model: state.model, prompt: planPrompt(arg, state.taskLevel), history: [], signal: controller.signal, onText: t => { text += t; } });
+            state.taskPlan = parseGeneratedPlan(text, arg, state.taskLevel);
+            persist();
+            showPlan();
+            say('system', 'Draft plan — edit with /tasks add|edit|desc|delete|reorder, generate thinking detail with /tasks level thinking, then /tasks confirm');
+          } catch (e) { say('error', `Plan generation failed: ${clear(e?.message ?? 'unknown error')}`); }
+          finally { state.active = null; state.busy = false; state.status = 'Ready'; render(); }
+          return;
+        }
+        if (!needPlan()) return;
+        if (op === 'add') {
+          if (!arg) { say('error', 'Usage: /tasks add <title>'); return; }
+          addTask(state.taskPlan, { title: arg }); persist(); showPlan(); return;
+        }
+        if (op === 'edit') {
+          const [id, ...r2] = opRest;
+          if (!id || !r2.join(' ')) { say('error', 'Usage: /tasks edit <id> <new title>'); return; }
+          editTask(state.taskPlan, id, { title: r2.join(' ') }); persist(); showPlan(); return;
+        }
+        if (op === 'desc') {
+          const [id, ...r2] = opRest;
+          if (!id || !r2.join(' ')) { say('error', 'Usage: /tasks desc <id> <objective text>'); return; }
+          editTask(state.taskPlan, id, { objective: r2.join(' ') }); persist(); showPlan(); return;
+        }
+        if (op === 'delete') { deleteTask(state.taskPlan, arg); persist(); showPlan(); return; }
+        if (op === 'reorder') {
+          const [id, pos] = opRest;
+          reorderTask(state.taskPlan, id, Number(pos) - 1); persist(); showPlan(); return;
+        }
+        if (op === 'regenerate') {
+          if (state.taskRunner?.isRunning()) { say('error', 'Cannot regenerate while running'); return; }
+          const goal = arg || state.taskPlan.goal;
+          state.taskPlan = null;
+          void submit(`/tasks new ${goal}`);
+          return;
+        }
+        if (op === 'confirm') { confirmPlan(state.taskPlan); persist(); showPlan(); return; }
+        if (op === 'save') {
+          if (!state.workspace) { say('error', 'Saving a plan needs --workspace'); return; }
+          persist(); say('system', `Plan saved: .witflag/tasks/${state.taskPlan.id}.json`); return;
+        }
+        if (op === 'load') {
+          if (!state.workspace) { say('error', 'Loading a plan needs --workspace'); return; }
+          state.taskPlan = loadTaskPlan(state.workspace, arg); showPlan(); return;
+        }
+        if (op === 'pause') { state.taskRunner?.pause(); say('system', state.taskRunner?.isPaused() ? 'Paused — ctrl+t or /tasks resume to continue' : 'Nothing running to pause'); return; }
+        if (op === 'resume') { state.taskRunner?.resume(); say('system', 'Resumed'); return; }
+        if (op === 'cancel') { state.taskRunner?.cancel(); return; }
+        if (op === 'retry') {
+          state.taskRunner = state.taskRunner ?? createTaskRunner(state.taskPlan, async () => '', {});
+          state.taskRunner.retry(arg); persist(); showPlan(); return;
+        }
+        if (op === 'start') {
+          if (!state.model) { say('system', 'Choose a model with /models first'); return; }
+          const plan = state.taskPlan;
+          const controller = new AbortController(); state.active = controller;
+          state.busy = true; state.status = 'Task Agent running… (ctrl+t pause · esc cancel)'; render();
+          const persistPlan = p2 => { if (state.workspace) { try { saveTaskPlan(state.workspace, p2); } catch {} } };
+          const runner = createTaskRunner(plan, async (prompt) => {
+            let text = '';
+            await request({ provider: state.provider, model: state.model, prompt, history: [], signal: controller.signal, onText: t => { text += t; } });
+            return text;
+          }, {
+            onEvent: t => { const p = planProgress(plan); state.status = `Task ${t.id}: ${t.state} · ${p.succeeded}/${p.total}`; say('system', `[task ${t.id}] ${t.state}${t.error ? ` — ${t.error}` : ''}`); },
+            onSave: p2 => persistPlan(p2),
+          });
+          state.taskRunner = runner;
+          try { await runner.start(); showPlan(); }
+          catch (e) { say('error', `Task Agent stopped: ${clear(e?.message ?? 'unknown error')}`); }
+          finally { state.active = null; state.busy = false; state.status = 'Ready'; render(); }
+          return;
+        }
+        say('error', 'Unknown /tasks command — try /tasks show, /help lists them all'); return;
+      } catch (e) { say('error', clear(e?.message ?? 'Task Agent error')); return; }
+    }
     if (text.startsWith('/')) { say('error', 'Unknown command — try /help'); return; }
     if (!state.model) { say('system', 'Choose a model with /models first'); return; }
     say('user', text);
@@ -907,8 +1010,16 @@ export async function runInterface({
         if (inDialog) { state.mode = 'input'; state.picker = null; state.pickerEntries = null; state.pickerType = 'model'; state.filter = ''; state.status = 'Ready'; }
         else if (state.mode === 'secret') { state.mode = 'input'; state.input = ''; state.cursor = 0; state.status = 'Ready'; say('system', 'Login cancelled'); }
         else if (state.mode === 'approve' && state.pendingApprove) settleApproval(false);
-        else if (state.busy) state.active?.abort();
+        else if (state.busy) { state.taskRunner?.cancel(); state.active?.abort(); }
         i += 1; render(); continue;
+      }
+      if (ch === '\x14') { // Ctrl-T: pause/resume a running Task Agent plan (live, between tasks)
+        if (state.taskRunner?.isRunning()) {
+          if (state.taskRunner.isPaused()) { state.taskRunner.resume(); state.status = 'Task Agent resumed'; }
+          else { state.taskRunner.pause(); state.status = 'Task Agent paused (ctrl+t to resume)'; }
+          render();
+        }
+        i++; continue;
       }
       if (ch === '\x10') { // Ctrl-P: command palette (OpenCode default)
         if (!state.busy && state.mode === 'input') openDialog('palette');
