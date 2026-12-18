@@ -124,6 +124,39 @@ try {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
       dialog.showMessageBox = async () => ({ response: 1 });
     }, fixture);
+    // Test-process-only provider seam: wrap the workspace factory before opening.
+    // No production IPC, environment flag or renderer-controlled test switch.
+    await app.evaluate(() => {
+      const Module = require("node:module");
+      const filename = require("node:path").join(process.cwd(), "workspace-host.cjs");
+      const originalLoad = Module._load;
+      const control = { pending: [], started: 0, failed: false };
+      globalThis.__e2eTaskControl = control;
+      Module._load = function(request, parent, isMain) {
+        const loaded = originalLoad.apply(this, arguments);
+        if (request !== "./workspace-host.cjs" || Module._resolveFilename(request, parent) !== filename) return loaded;
+        return { ...loaded, createWorkspace: async (...args) => {
+          const ws = await loaded.createWorkspace(...args);
+          const original = ws.chatStream.bind(ws);
+          return { ...ws, chatStream(input, emit) {
+            const prompt = input.prompt || "";
+            if (!prompt.startsWith("Overall goal: E2E pause goal\\n") && !prompt.startsWith("Overall goal: E2E retry goal\\n")) return original(input, emit);
+            control.started++;
+            let resolve, reject;
+            const result = new Promise((yes, no) => { resolve = yes; reject = no; });
+            if (prompt.startsWith("Overall goal: E2E retry goal\\n") && !control.failed) {
+              control.failed = true;
+              reject(new Error("E2E controlled failure"));
+            } else if (prompt.startsWith("Overall goal: E2E pause goal\\n")) {
+              control.pending.push(() => { emit({type:"text",text:"controlled success"}); resolve(); });
+            } else {
+              emit({type:"text",text:"controlled recovery"}); resolve();
+            }
+            return { result, cancel: () => reject(new Error("cancelled")) };
+          }};
+        }};
+      };
+    });
     await page.getByRole("button", { name: "Open workspace", exact: true }).click();
     await page.locator("aside").getByRole("button", { name: "sample.txt", exact: true }).waitFor();
   });
@@ -265,32 +298,41 @@ try {
     await shot("e16-parallel");
   });
 
-  await check("E17 pause and resume (best effort on a live plan)", async () => {
+  await check("E17 pause and resume with controlled provider", async () => {
     await createPlan("E2E pause goal", "thinking");
     for (const title of ["pause a", "pause b", "pause c", "pause d", "pause e", "pause f"]) await addTask(title, "executor");
     await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
     await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
     await taskView().getByRole("button", { name: "Start", exact: true }).click();
-    let paused = false;
-    try {
-      // The synthetic provider settles tasks in milliseconds; catch the plan
-      // while it is still running. If the run finishes first, report honestly.
-      await taskView().getByRole("button", { name: "Pause", exact: true }).click({ timeout: 1500 });
-      await taskView().locator(".tasks-sub", { hasText: "paused" }).waitFor({ timeout: 2000 });
-      paused = true;
-      await shot("e17-paused");
-      await taskView().getByRole("button", { name: "Resume", exact: true }).click();
-      await taskView().locator(".tasks-progress span", { hasText: "6/6" }).waitFor({ timeout: 20000 });
-    } catch {
-      return { status: "NOT TESTED", reason:
-        "synthetic provider settles the plan faster than the UI can pause it; the pause/resume state machine is covered by task-store.test.mjs" };
-    }
-    if (!paused) throw Error("pause not observed");
+    await taskView().locator(".task-item.task-running").nth(3).waitFor();
+    await taskView().getByRole("button", { name: "Pause", exact: true }).click();
+    await taskView().locator(".tasks-sub", { hasText: "paused" }).waitFor();
+    await app.evaluate(() => globalThis.__e2eTaskControl.pending.splice(0).forEach(release => release()));
+    await taskView().locator(".tasks-progress span", { hasText: "4/6" }).waitFor();
+    assert.equal(await taskView().locator(".task-item.task-pending").count(), 2);
+    assert.equal(await app.evaluate(() => globalThis.__e2eTaskControl.started), 4);
+    await shot("e17-paused");
+    await taskView().getByRole("button", { name: "Resume", exact: true }).click();
+    await taskView().locator(".task-item.task-running").nth(1).waitFor();
+    await app.evaluate(() => globalThis.__e2eTaskControl.pending.splice(0).forEach(release => release()));
+    await taskView().locator(".tasks-progress span", { hasText: "6/6" }).waitFor();
+    await taskView().locator(".tasks-sub", { hasText: "done" }).waitFor();
   });
 
-  await check("E18 retry after error", async () => {
-    return { status: "NOT TESTED", reason:
-      "the synthetic provider cannot fail a task and no failure-injection path exists through the UI; retry semantics (unblocking dependents, state validation) are covered by task-store.test.mjs" };
+  await check("E18 retry after controlled error", async () => {
+    await createPlan("E2E retry goal", "basic");
+    await addTask("retry me", "executor");
+    await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
+    await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
+    await taskView().getByRole("button", { name: "Start", exact: true }).click();
+    const failed = taskView().locator(".task-item.task-failed");
+    await failed.waitFor();
+    await taskView().locator(".tasks-sub", { hasText: "done" }).waitFor();
+    await shot("e18-failed");
+    await failed.getByRole("button", { name: "Retry", exact: true }).click();
+    await taskView().locator(".tasks-progress span", { hasText: "1/1" }).waitFor();
+    await taskView().locator(".task-item.task-succeeded").waitFor();
+    await shot("e18-recovered");
   });
 
   await check("E19 cancellation", async () => {
@@ -469,7 +511,7 @@ try {
     limitations: [
       "synthetic provider only (no live network providers)",
       "native dialogs substituted for workspace selection",
-      "E17 pause is best effort on a live plan",
+      "E17/E18 use a controlled provider seam in the Electron test process only",
     ],
   }, null, 2));
   console.log("E2E results written to", join(out, "results.json"));
