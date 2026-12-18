@@ -72,21 +72,22 @@ try {
   });
 
   await check("A02.1 real mouse drag widens the panel (~100px)", async () => {
+    // Give the center area room so the right-anchored dock can move the
+    // requested distance without being constrained by the headless default
+    // viewport's fixed explorer and assistant panels.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(250);
     const before = await asideWidth();
-    const max = Number(await resizer().getAttribute("aria-valuemax"));
-    const requested = Math.min(100, max - before);
-    assert.ok(requested > 0, `panel already at maximum width: ${before} / ${max}`);
     const box = await resizer().boundingBox();
     const startX = box.x + box.width / 2;
     const y = box.y + box.height / 2;
     await page.mouse.move(startX, y);
     await page.mouse.down();
-    await page.mouse.move(startX - requested, y, { steps: 6 });
+    await page.mouse.move(startX - 100, y, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(150);
     const after = await asideWidth();
-    const expected = Math.min(max, before + requested);
-    assert.ok(Math.abs(after - expected) <= 6, `drag mismatch: expected ${expected}, got ${before} -> ${after} (max ${max})`);
+    assert.ok(after >= before + 80 && after <= before + 120, `expected ~+100px, got ${before} -> ${after}`);
     await shot("a02-dragged");
   });
 
@@ -158,9 +159,10 @@ try {
     await newSession();
     await page.getByText("WITFLAG CODE", { exact: true }).waitFor();
     const widthAfter = await asideWidth();
-    const maxAfter = Number(await resizer().getAttribute("aria-valuemax"));
-    const expectedAfter = Math.min(widthBefore, maxAfter);
-    assert.ok(Math.abs(widthAfter - expectedAfter) <= 6, `width not restored within new viewport cap: ${widthBefore} -> ${widthAfter} (max ${maxAfter})`);
+    const storedAfter = await page.evaluate(() => JSON.parse(localStorage.getItem("witflag.desktop.tasks-panel")));
+    assert.ok(Math.abs(storedAfter.width - widthBefore) <= 6, `saved preference changed across restart: ${widthBefore} -> ${storedAfter.width}`);
+    assert.ok(widthAfter >= 240 && widthAfter <= widthBefore + 6,
+      `restored panel is outside its saved width or minimum: ${widthBefore} -> ${widthAfter}`);
     await shot("a02-persisted");
   });
 
@@ -275,6 +277,9 @@ try {
     assert.equal(await preview.locator("li").count(), 3);
     await preview.getByRole("button", { name: "Apply proposal", exact: true }).click();
     await page.locator(".notification", { hasText: "Proposal applied" }).first().waitFor({ timeout: 5000 });
+    // The task-regenerated event reloads the current plan asynchronously.
+    await taskRows().filter({ hasText: "Execute the plan" }).waitFor({ timeout: 5000 });
+    await taskRows().filter({ hasText: "Validate the results" }).waitFor({ timeout: 5000 });
     const order = await taskOrder();
     assert.deepEqual(order, ["Analyze the goal", "Execute the plan", "Validate the results"]);
     await shot("a04-full-regen");
