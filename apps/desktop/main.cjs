@@ -11,7 +11,7 @@ const browserSessions=new Map();
 // Task and agent logic lives in task-store.cjs / agent-store.cjs: pure
 // modules shared with the test suite. The main process owns IPC, the
 // workspace execution and persistence only.
-const {TaskPlanRegistry,planProgress,readyTasks}=require("./task-store.cjs");
+const {TaskPlanRegistry,planProgress,readyTasks,buildSuggestPrompt,parseProposal}=require("./task-store.cjs");
 const {AgentRegistry}=require("./agent-store.cjs");
 const taskEventListeners=new Set();
 // Every registry mutation emits an event; persistence rides on the same seam
@@ -179,6 +179,14 @@ return {chatId};});
   // workspace mission store: the Task Plan shape is a Task Agent concept and
   // does not satisfy the Mission Plan contract (validatePlan).
   ipcMain.handle("task:plan-save",async(e,planId)=>{trusted(e);const p=taskRegistry.get(planId);if(!p)throw Error("Plan not found");await persistTaskPlans();return {saved:true,id:p.id};});
+  // ---- Regeneration with preview (Mission 08, M08-A04) ----
+  // suggest: prompt -> provider route (same route as task execution, so the
+  // workspace quota/budget machinery applies) -> validated proposal. Nothing
+  // is mutated; the renderer must show the preview and ask for confirmation.
+  ipcMain.handle("task:plan-suggest",async(e,input)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.get(input&&input.planId);if(!p)throw Error("Plan not found");const prompt=buildSuggestPrompt(p,input.scope,input.taskId,input.fromIndex,input.toIndex);const result=await workspace.chat({prompt,providerId:"synthetic",modelId:"default",endpoint:""});const tasks=parseProposal(result.text);return {scope:input.scope,taskId:input.taskId,fromIndex:input.fromIndex,toIndex:input.toIndex,goal:p.goal,level:p.level,tasks};});
+  // apply: the renderer's tasks are re-validated (defense in depth — the
+  // renderer is not trusted), then applied with preservation rules.
+  ipcMain.handle("task:plan-apply-proposal",async(e,input)=>{trusted(e);const p=taskRegistry.get(input&&input.planId);if(!p)throw Error("Plan not found");const tasks=parseProposal(JSON.stringify({tasks:input.tasks}));const {plan,preserved,applied,unchanged}=taskRegistry.applyProposal(input.planId,tasks,input.scope,input.taskId,input.fromIndex,input.toIndex);return {id:plan.id,status:plan.status,preserved,applied,unchanged};});
   ipcMain.on("task:subscribe",(e)=>{trusted(e);taskEventListeners.add(data=>{if(!e.sender.isDestroyed())e.sender.send("task:event",data);});e.sender.send("task:plans",taskRegistry.list());});
   // ---- Agent Management IPC (Lot 08/09/11/12) - state owned by AgentRegistry ----
   ipcMain.handle("agent:create",async(e,agentDef)=>{trusted(e);const a=agentRegistry.create(agentDef);return {id:a.id,state:a.state};});

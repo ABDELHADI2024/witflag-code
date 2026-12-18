@@ -106,3 +106,12 @@ kbd{background:#20232b;border:1px solid #404653;border-radius:4px;padding:2px 6p
 .task-move-btn{font-size:11px;padding:1px 6px;line-height:1.4}
 .task-item.dragging{opacity:.45}
 .task-item.drag-over{border-top:2px solid #55b9ad}
+/* Mission 08 (M08-A04): regeneration with preview */
+.regen-controls{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.regen-controls select{background:#20232b;color:inherit;border:1px solid #404653;border-radius:4px;padding:4px}
+.regen-controls button{font-size:11px;padding:4px 8px}
+.proposal-preview{border:1px solid #55b9ad;border-radius:6px;padding:12px;margin-top:12px;background:#20232b}
+.proposal-preview h3{margin:0 0 8px 0;font-size:13px;color:#55b9ad}
+.proposal-preview ul{margin:0 0 8px 0;padding-left:18px}
+.proposal-preview li{margin:4px 0;font-size:12px}
+.proposal-preview small[role="alert"]{color:#f87171;display:block;margin-bottom:8px}

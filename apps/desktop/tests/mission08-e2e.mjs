@@ -238,7 +238,79 @@ try {
     assert.ok(/must appear after|unknown/i.test(refusals[1]), "order-breaking dependency not refused: " + refusals[1]);
   });
 
-  await check("A03.7 no unhandled JavaScript exceptions", async () => {
+  // ------------------------------------------- M08-A04 regeneration + preview
+  await check("A04.0 single-task regeneration: preview then apply", async () => {
+    await taskView().getByLabel("Plan goal", { exact: true }).fill("E2E regen plan");
+    await taskView().getByRole("button", { name: "New plan", exact: true }).click();
+    for (const title of ["alpha", "beta", "gamma"]) {
+      await taskView().getByLabel("Task title", { exact: true }).fill(title);
+      await taskView().getByRole("button", { name: "Add task", exact: true }).click();
+    }
+    await taskRows().filter({ hasText: "beta" }).getByRole("button", { name: /^Regenerate / }).click();
+    const preview = page.locator('section[aria-label="Regeneration proposal"]');
+    await preview.waitFor();
+    await preview.getByText("Analyze the goal").first().waitFor();
+    assert.equal(await preview.locator("li").count(), 1, "task scope must propose exactly one task");
+    await preview.getByRole("button", { name: "Apply proposal", exact: true }).click();
+    await page.locator(".notification", { hasText: "Proposal applied" }).first().waitFor({ timeout: 5000 });
+    await taskRows().filter({ hasText: "Analyze the goal" }).first().waitFor();
+    assert.ok(!(await taskOrder()).includes("beta"), "regenerated task kept its old title");
+    await shot("a04-task-regen");
+  });
+
+  await check("A04.1 full-plan regeneration replaces every pending task", async () => {
+    await taskView().getByRole("button", { name: "Regenerate plan", exact: true }).click();
+    const preview = page.locator('section[aria-label="Regeneration proposal"]');
+    await preview.waitFor();
+    assert.equal(await preview.locator("li").count(), 3);
+    await preview.getByRole("button", { name: "Apply proposal", exact: true }).click();
+    await page.locator(".notification", { hasText: "Proposal applied" }).first().waitFor({ timeout: 5000 });
+    const order = await taskOrder();
+    assert.deepEqual(order, ["Analyze the goal", "Execute the plan", "Validate the results"]);
+    await shot("a04-full-regen");
+  });
+
+  await check("A04.2 preview cancel changes nothing", async () => {
+    const before = await taskOrder();
+    await taskView().getByRole("button", { name: "Regenerate plan", exact: true }).click();
+    await page.locator('section[aria-label="Regeneration proposal"]').waitFor();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.locator('section[aria-label="Regeneration proposal"]').waitFor({ state: "detached" });
+    assert.deepEqual(await taskOrder(), before);
+  });
+
+  await check("A04.3 range selection proposes the selected slice", async () => {
+    await taskView().getByLabel("Range from task", { exact: true }).selectOption("0");
+    await taskView().getByLabel("Range to task", { exact: true }).selectOption("0");
+    await taskView().getByRole("button", { name: "Regenerate selection", exact: true }).click();
+    const preview = page.locator('section[aria-label="Regeneration proposal"]');
+    await preview.waitFor();
+    assert.equal(await preview.locator("li").count(), 1, "range 0..0 must propose one task");
+    await preview.getByRole("button", { name: "Cancel", exact: true }).click();
+  });
+
+  await check("A04.4 applying to an executed plan is refused (no silent overwrite)", async () => {
+    await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
+    await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
+    await taskView().getByRole("button", { name: "Start", exact: true }).click();
+    await taskView().locator(".tasks-progress span", { hasText: "3/3" }).waitFor({ timeout: 20000 });
+    await taskView().locator(".tasks-sub", { hasText: "done" }).waitFor({ timeout: 10000 });
+    // UI layer: regeneration controls are editable-only (hidden on done).
+    assert.equal(await taskView().getByRole("button", { name: "Regenerate plan", exact: true }).count(), 0);
+    // IPC layer: the refusal stays explicit for any caller bypassing the UI.
+    const refusal = await page.evaluate(async () => {
+      const { id } = await window.witflag.taskPlanLoadLatest();
+      const proposal = await window.witflag.taskPlanSuggest({ planId: id, scope: "full" });
+      try { await window.witflag.taskPlanApplyProposal({ planId: id, scope: "full", tasks: proposal.tasks }); return "accepted (BAD)"; }
+      catch (e) { return String(e && e.message ? e.message : e); }
+    });
+    assert.ok(/Cannot apply a proposal in status done/i.test(refusal), "done plan not refused: " + refusal);
+    // the executed results are untouched
+    assert.deepEqual(await taskOrder(), ["Analyze the goal", "Execute the plan", "Validate the results"]);
+    await shot("a04-refused-done");
+  });
+
+  await check("FINAL no unhandled JavaScript exceptions", async () => {
     assert.equal(pageErrors.length, 0, "page errors: " + pageErrors.join(" | "));
   });
 } catch (error) {

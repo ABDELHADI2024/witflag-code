@@ -3,7 +3,7 @@
 // Behaviour is unchanged: the UI stays in sync with the main-process
 // TaskPlanRegistry through task:event events (Mission 07 contract).
 import { useEffect, useState } from "react";
-import type { DesktopTaskPlan, PlanLevel, TaskPlanSummary, TaskProgress } from "../types/witflag";
+import type { DesktopTaskPlan, PlanLevel, TaskPlanSummary, TaskProgress, TaskSuggestResult, SuggestScope } from "../types/witflag";
 import type { Notification } from "../app-core";
 
 export type NotifyFn = (level: Notification["level"], message: string) => void;
@@ -31,6 +31,9 @@ export interface TaskPlanModel {
   taskRegenerate: (planId: string) => Promise<void>;
   taskSave: (planId: string) => Promise<void>;
   taskLoadLatest: () => Promise<void>;
+  // Mission 08 (M08-A04): regeneration with preview.
+  taskSuggest: (scope: SuggestScope, opts?: { taskId?: string; fromIndex?: number; toIndex?: number }) => Promise<TaskSuggestResult>;
+  taskApplyProposal: (proposal: TaskSuggestResult) => Promise<void>;
 }
 
 export function useTaskPlan(notify: NotifyFn): TaskPlanModel {
@@ -107,10 +110,23 @@ export function useTaskPlan(notify: NotifyFn): TaskPlanModel {
   async function taskRegenerate(planId: string) { if (!currentPlan) return; try { await window.witflag.taskPlanRegenerate(currentPlan.id, currentPlan.tasks); notify("info", "Plan regenerated."); } catch (e: any) { notify("error", "Regenerate failed: " + e.message); } }
   async function taskSave(planId: string) { try { await window.witflag.taskPlanSave(planId); notify("info", "Plan saved."); } catch (e: any) { notify("error", "Save failed: " + e.message); } }
   async function taskLoadLatest() { try { const r = await window.witflag.taskPlanLoadLatest(); setCurrentPlan(r.plan); notify("info", "Latest plan restored."); } catch { /* no persisted plan yet; the empty state stays */ } }
+  // Regeneration (M08-A04): suggest returns a validated proposal (never
+  // applied); applyProposal mutates only after explicit user confirmation.
+  // Errors propagate to the caller, which surfaces them in the preview panel.
+  async function taskSuggest(scope: SuggestScope, opts: { taskId?: string; fromIndex?: number; toIndex?: number } = {}): Promise<TaskSuggestResult> {
+    if (!currentPlan) throw Error("No current plan");
+    return window.witflag.taskPlanSuggest({ planId: currentPlan.id, scope, ...opts });
+  }
+  async function taskApplyProposal(proposal: TaskSuggestResult) {
+    if (!currentPlan) throw Error("No current plan");
+    const r = await window.witflag.taskPlanApplyProposal({ planId: currentPlan.id, scope: proposal.scope, taskId: proposal.taskId, fromIndex: proposal.fromIndex, toIndex: proposal.toIndex, tasks: proposal.tasks });
+    notify("info", `Proposal applied: ${r.applied} task(s) regenerated, ${r.preserved} executed task(s) preserved.`);
+  }
 
   return {
     taskPlans, currentPlan, taskPanelExpanded, setTaskPanelExpanded, confirmTaskDelete, setConfirmTaskDelete,
     taskNew, taskAdd, taskConfirm, taskStart, taskPause, taskResume, taskCancel, taskRetry,
     taskEditTitle, taskDelete, taskReorder, taskRegenerate, taskSave, taskLoadLatest,
+    taskSuggest, taskApplyProposal,
   };
 }

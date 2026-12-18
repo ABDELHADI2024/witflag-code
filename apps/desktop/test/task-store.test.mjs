@@ -236,6 +236,128 @@ test("A03: validateOrder accepts a valid topological order", () => {
   assert.throws(() => validateOrder([tasks[2], tasks[1], tasks[0]]), /must appear after/);
 });
 
+// ------------------------------------------------ Mission 08 (M08-A04) -----
+const { buildSuggestPrompt, parseProposal, GENERATION_MARKER } = await import(pathToFileURL(join(desktopDir, "task-store.cjs")).href);
+
+test("A04: buildSuggestPrompt carries the marker and scope contract", () => {
+  const { reg, planId } = draft("p17", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two", dependencies: ["t1"] },
+  ]);
+  const full = buildSuggestPrompt(reg.get(planId), "full");
+  assert.ok(full.includes(GENERATION_MARKER));
+  assert.ok(full.includes("SCOPE: FULL"));
+  assert.ok(full.includes("ONE JSON object"));
+  const task = buildSuggestPrompt(reg.get(planId), "task", "t2");
+  assert.ok(task.includes("SCOPE: TASK"));
+  assert.ok(task.includes("t2"));
+  const range = buildSuggestPrompt(reg.get(planId), "range", undefined, 0, 1);
+  assert.ok(range.includes("SCOPE: RANGE"));
+  assert.throws(() => buildSuggestPrompt(reg.get(planId), "hyper"), /Invalid regeneration scope/);
+  assert.throws(() => buildSuggestPrompt(reg.get(planId), "task", "ghost"), /Task not found/);
+  assert.throws(() => buildSuggestPrompt(reg.get(planId), "range", undefined, 1, 0), /Invalid range/);
+});
+
+test("A04: parseProposal validates the structured provider response", () => {
+  assert.deepEqual(parseProposal('{"tasks":[{"id":"t1","title":"ok","agent":"executor"}]}'), [{ id: "t1", title: "ok", agent: "executor" }]);
+  // fenced JSON is tolerated (the contract asks for bare JSON, providers drift)
+  assert.equal(parseProposal('prose\n```json\n{"tasks":[{"title":"x"}]}\n```').length, 1);
+  assert.throws(() => parseProposal("no json here"), /did not return a JSON plan/);
+  assert.throws(() => parseProposal("{broken"), /did not return a JSON plan/); // no closing brace
+  assert.throws(() => parseProposal("{broken}"), /invalid JSON/);
+  assert.throws(() => parseProposal('{"notasks":[]}'), /no tasks array/);
+  assert.throws(() => parseProposal('{"tasks":[]}'), /no tasks/);
+  assert.throws(() => parseProposal('{"tasks":[{"agent":"executor"}]}'), /title required/);
+  assert.throws(() => parseProposal('{"tasks":[{"title":"x","agent":"wizard"}]}'), /unknown agent/);
+  assert.throws(() => parseProposal(null), /did not return a JSON plan/);
+});
+
+test("A04: applyProposal replaces content, preserves identity and evidence", () => {
+  const { reg, planId, events } = draft("p18", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two" },
+  ]);
+  reg.markTaskStarted(planId, "t1");
+  reg.markTask(planId, "t1", "succeeded", { result: "evidence-1" });
+  events.length = 0;
+  // full scope: t1 executed -> preserved; t2 replaced; proposal must cover
+  // exactly the replaceable count
+  const res = reg.applyProposal(planId, [{ title: "fresh two", agent: "executor", objective: "obj" }], "full");
+  assert.equal(res.preserved, 1);
+  assert.equal(res.applied, 1);
+  const t1 = reg.get(planId).tasks.find((t) => t.id === "t1");
+  assert.equal(t1.title, "one", "executed task content changed");
+  assert.equal(t1.state, "succeeded");
+  assert.equal(t1.result, "evidence-1", "executed evidence lost");
+  const t2 = reg.get(planId).tasks.find((t) => t.id === "t2");
+  assert.equal(t2.title, "fresh two");
+  assert.equal(t2.objective, "obj");
+  assert.equal(t2.id, "t2", "task id changed");
+  assert.ok(events.some((e) => e.type === "plan-regenerated" && e.preserved === 1));
+  // too many proposals -> refused, nothing applied
+  assert.throws(() => reg.applyProposal(planId, [{ title: "a" }, { title: "b" }], "full"), /nothing applied/);
+  assert.equal(reg.get(planId).tasks.find((t) => t.id === "t2").title, "fresh two");
+});
+
+test("A04: applyProposal task scope refuses executed tasks and count mismatch", () => {
+  const { reg, planId } = draft("p19", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two" },
+  ]);
+  reg.markTaskStarted(planId, "t1");
+  reg.markTask(planId, "t1", "failed", { error: "boom" });
+  assert.throws(() => reg.applyProposal(planId, [{ title: "x" }], "task", "t1"), /already executed/);
+  assert.throws(() => reg.applyProposal(planId, [{ title: "x" }, { title: "y" }], "task", "t2"), /single-task scope/);
+  const res = reg.applyProposal(planId, [{ title: "regenerated two", agent: "tester" }], "task", "t2");
+  assert.equal(res.applied, 1);
+  const t2 = reg.get(planId).tasks.find((t) => t.id === "t2");
+  assert.equal(t2.title, "regenerated two");
+  assert.equal(t2.agent, "tester");
+  // the failed task keeps its error evidence
+  assert.equal(reg.get(planId).tasks.find((t) => t.id === "t1").error, "boom");
+});
+
+test("A04: applyProposal invalidates confirmation and refuses running plans", () => {
+  const { reg, planId, events } = draft("p20", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two" },
+  ]);
+  reg.confirm(planId);
+  events.length = 0;
+  reg.applyProposal(planId, [{ title: "a" }, { title: "b" }], "full");
+  assert.equal(reg.get(planId).status, "draft");
+  assert.ok(events.some((e) => e.type === "plan-unconfirmed"));
+  reg.confirm(planId);
+  reg.start(planId);
+  assert.throws(() => reg.applyProposal(planId, [{ title: "a" }], "task", "t1"), /Cannot apply a proposal in status running/);
+});
+
+test("A04: applyProposal rolls back an order-breaking proposal", () => {
+  const { reg, planId } = draft("p21", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two", dependencies: ["t1"] },
+  ]);
+  // proposal makes t2 depend on nothing but moves... simpler: t1 gets a
+  // dependency on t2 (order violation) -> refused, nothing applied
+  assert.throws(() => reg.applyProposal(planId, [{ title: "one", dependencies: ["t2"] }, { title: "two" }], "full"), /must appear after/);
+  assert.equal(reg.get(planId).tasks.find((t) => t.id === "t1").title, "one");
+  assert.deepEqual(reg.get(planId).tasks.find((t) => t.id === "t1").dependencies, []);
+});
+
+test("A04: legacy regenerate refuses plans with executed tasks", () => {
+  const { reg, planId } = draft("p22", [
+    { id: "t1", title: "one" },
+    { id: "t2", title: "two" },
+  ]);
+  reg.markTaskStarted(planId, "t1");
+  reg.markTask(planId, "t1", "succeeded", { result: "done" });
+  assert.throws(() => reg.regenerate(planId, [{ id: "x", title: "y" }]), /results would be lost/);
+  // a fully pending plan can still use the legacy path
+  const { reg: reg2, planId: pid2 } = draft("p23", [{ id: "t1", title: "one" }]);
+  reg2.regenerate(pid2, [{ id: "n1", title: "fresh" }]);
+  assert.equal(reg2.get(pid2).tasks.length, 1);
+});
+
 test("re-creating a plan id only works while draft", () => {
   const { reg, planId } = draft("p10", [{ id: "t1", title: "one" }]);
   reg.confirm(planId);

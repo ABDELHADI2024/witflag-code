@@ -84,6 +84,70 @@ function planProgress(tasks) {
 const idOk = (v) => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 const titleOk = (v) => typeof v === "string" && v.trim().length > 0 && v.trim().length <= 512;
 
+// ---------------------------------------------------------------------------
+// Mission 08 (M08-A04): provider-driven regeneration with preview.
+// The prompt/response contract mirrors the CLI Task Agent (planPrompt +
+// parseGeneratedPlan): ONE JSON object {"tasks":[...]}, validated before any
+// mutation. Executed tasks and their results are never modified; applying a
+// proposal invalidates the confirmation (like every other plan edit).
+// ---------------------------------------------------------------------------
+const GENERATION_MARKER = "WITFLAG TASK PLAN GENERATION";
+const SUGGEST_SCOPES = Object.freeze(["task", "range", "full"]);
+const isExecuted = (t) => ["succeeded", "failed", "blocked", "cancelled"].includes(t.state);
+
+function buildSuggestPrompt(plan, scope, taskId, fromIndex, toIndex) {
+  if (!SUGGEST_SCOPES.includes(scope)) throw Error("Invalid regeneration scope");
+  const lines = [
+    GENERATION_MARKER,
+    `SCOPE: ${scope.toUpperCase()}`,
+    "You are the Witflag Task Agent planner. Regenerate the requested tasks for this plan.",
+    `Goal: ${plan.goal}`,
+    `Detail level: ${plan.level}`,
+    plan.level === "basic" && "Each task: id, title (short), agent, dependencies.",
+    plan.level === "medium" && "Each task: id, title, objective, expectedResult, agent, dependencies.",
+    plan.level === "thinking" && "Each task: id, title, objective, expectedResult, microTasks (ordered steps), files, tools, risks, validation (acceptance criteria), agent, dependencies. This is a work plan, not private reasoning.",
+    `Agents allowed: ${TASK_AGENT_ROLES.join(", ")}. ids: short slugs like t1, t2. dependencies reference earlier ids only.`,
+    'Reply with ONE JSON object only: {"tasks":[...]}. No prose, no fences.',
+  ];
+  const brief = (t) => ({ id: t.id, title: t.title, agent: t.agent, state: t.state });
+  if (scope === "task") {
+    const t = plan.tasks.find((x) => x.id === taskId);
+    if (!t) throw Error("Task not found");
+    lines.push(`Regenerate ONLY this task (keep its id "${t.id}"):`, JSON.stringify(brief(t)));
+  } else if (scope === "range") {
+    if (!Number.isSafeInteger(fromIndex) || !Number.isSafeInteger(toIndex) || fromIndex < 0 || toIndex < fromIndex || toIndex >= plan.tasks.length) throw Error("Invalid range");
+    lines.push(`Regenerate ONLY the tasks at positions ${fromIndex}..${toIndex} (executed tasks are listed for context and must not be proposed again):`, JSON.stringify(plan.tasks.slice(fromIndex, toIndex + 1).map(brief)));
+  } else {
+    lines.push("Regenerate the ENTIRE plan (executed tasks are listed for context and must not be proposed again):", JSON.stringify(plan.tasks.map(brief)));
+  }
+  return lines.filter(Boolean).join("\n");
+}
+
+// Parse and validate a provider proposal. Invalid output -> explicit error,
+// never a fake plan (CLI parseGeneratedPlan contract).
+function parseProposal(text) {
+  const m = String(text ?? "").match(/\{[\s\S]*\}/);
+  if (!m) throw Error("Provider did not return a JSON plan");
+  let parsed;
+  try { parsed = JSON.parse(m[0]); } catch { throw Error("Provider returned invalid JSON for the plan"); }
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.tasks)) throw Error("Provider plan has no tasks array");
+  if (!parsed.tasks.length) throw Error("Provider plan has no tasks");
+  if (parsed.tasks.length > 200) throw Error("Provider plan too large");
+  return parsed.tasks.map((t, i) => {
+    if (!t || typeof t !== "object") throw Error(`Invalid proposal task ${i}`);
+    if (typeof t.title !== "string" || !t.title.trim()) throw Error(`Proposal task ${i}: title required`);
+    const agent = t.agent == null ? "executor" : t.agent;
+    if (!TASK_AGENT_ROLES.includes(agent)) throw Error(`Proposal task ${i}: unknown agent "${agent}"`);
+    const out = { title: t.title.trim(), agent };
+    if (typeof t.id === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(t.id)) out.id = t.id;
+    for (const k of ["objective", "expectedResult"]) if (typeof t[k] === "string") out[k] = t[k];
+    for (const k of ["microTasks", "files", "tools", "risks", "validation", "dependencies"]) {
+      if (Array.isArray(t[k])) out[k] = t[k].map(String);
+    }
+    return out;
+  });
+}
+
 class TaskPlanRegistry {
   constructor({ emit = () => {} } = {}) {
     this.plans = new Map();
@@ -283,6 +347,10 @@ class TaskPlanRegistry {
     if (!p) throw Error("Plan not found");
     if (p.status !== "draft") throw Error("Cannot regenerate confirmed plan");
     if (!Array.isArray(newTasks) || !newTasks.length) throw Error("Invalid tasks");
+    // Mission 08 (M08-A04): this legacy full replacement resets task state and
+    // would silently discard results. It refuses plans with executed tasks;
+    // the proposal flow (applyProposal) is the preservation-safe path.
+    if (p.tasks.some(isExecuted)) throw Error("Plan has executed tasks — results would be lost; use the proposal flow (task:plan-apply-proposal)");
     const tasks = newTasks.map((t, i) => newTask(t.id || "t" + (i + 1), t.title, t.agent || "executor", t.dependencies || []));
     tasks.forEach((t, idx) => {
       const src = newTasks[idx];
@@ -298,6 +366,71 @@ class TaskPlanRegistry {
     p.tasks = tasks;
     this.emit({ type: "plan-regenerated", planId: p.id, progress: planProgress(p.tasks) });
     return p;
+  }
+
+  // Mission 08 (M08-A04): apply a validated provider proposal.
+  // - scope "task": replaces the content of ONE unexecuted task (exactly one
+  //   proposal required); executed tasks are refused, never modified.
+  // - scope "range"/"full": replaces the content of unexecuted tasks in the
+  //   scope, in order; executed tasks are preserved (reported); a proposal
+  //   larger than the replaceable set is refused (nothing applied).
+  // Identity (id), state, result and error are NEVER touched. Applying
+  // invalidates the confirmation. The resulting order is validated (rollback
+  // on refusal).
+  applyProposal(planId, proposals, scope, taskId, fromIndex, toIndex) {
+    const p = this.plans.get(planId);
+    if (!p) throw Error("Plan not found");
+    if (p.status !== "draft" && p.status !== "confirmed") throw Error("Cannot apply a proposal in status " + p.status);
+    if (!SUGGEST_SCOPES.includes(scope)) throw Error("Invalid regeneration scope");
+    if (!Array.isArray(proposals) || !proposals.length) throw Error("Invalid proposal");
+    let targets;
+    let preserved = 0;
+    if (scope === "task") {
+      const t = p.tasks.find((x) => x.id === taskId);
+      if (!t) throw Error("Task not found");
+      if (isExecuted(t)) throw Error(`Task ${t.id} already executed — its results are preserved; choose an unexecuted scope`);
+      if (proposals.length !== 1) throw Error(`Provider returned ${proposals.length} proposals for a single-task scope — nothing applied`);
+      targets = [t];
+    } else if (scope === "range") {
+      if (!Number.isSafeInteger(fromIndex) || !Number.isSafeInteger(toIndex) || fromIndex < 0 || toIndex < fromIndex || toIndex >= p.tasks.length) throw Error("Invalid range");
+      const region = p.tasks.slice(fromIndex, toIndex + 1);
+      preserved = region.filter(isExecuted).length;
+      targets = region.filter((t) => !isExecuted(t));
+      if (!targets.length) throw Error("Every task in the range already executed — results preserved");
+    } else {
+      preserved = p.tasks.filter(isExecuted).length;
+      targets = p.tasks.filter((t) => !isExecuted(t));
+      if (!targets.length) throw Error("Every task already executed — results preserved");
+    }
+    if (proposals.length > targets.length) throw Error(`Provider returned ${proposals.length} proposals for ${targets.length} replaceable tasks — nothing applied`);
+    const backup = structuredClone(p.tasks);
+    const replace = (task, proposal) => {
+      task.title = proposal.title;
+      task.agent = proposal.agent;
+      if (proposal.objective !== undefined) task.objective = proposal.objective;
+      if (proposal.expectedResult !== undefined) task.expectedResult = proposal.expectedResult;
+      if (proposal.microTasks !== undefined) task.microTasks = proposal.microTasks;
+      if (proposal.files !== undefined) task.files = proposal.files;
+      if (proposal.tools !== undefined) task.tools = proposal.tools;
+      if (proposal.risks !== undefined) task.risks = proposal.risks;
+      if (proposal.validation !== undefined) task.validation = proposal.validation;
+      if (proposal.dependencies !== undefined) task.dependencies = proposal.dependencies;
+    };
+    try {
+      targets.slice(0, proposals.length).forEach((task, i) => replace(task, proposals[i]));
+      validateOrder(p.tasks);
+    } catch (e) {
+      p.tasks = backup; // an invalid proposal never mutates the plan
+      throw e;
+    }
+    if (p.status === "confirmed") {
+      p.status = "draft";
+      this.emit({ type: "plan-unconfirmed", planId: p.id });
+    }
+    const applied = proposals.length;
+    const unchanged = targets.length - applied;
+    this.emit({ type: "plan-regenerated", planId: p.id, progress: planProgress(p.tasks), preserved, applied, unchanged });
+    return { plan: p, preserved, applied, unchanged };
   }
 
   // Execution bookkeeping used by the main-process runner.
@@ -332,4 +465,4 @@ class TaskPlanRegistry {
   }
 }
 
-module.exports = { TASK_AGENT_ROLES, PLAN_LEVELS, PLAN_STATUSES, newTask, blockedTasks, readyTasks, planProgress, validateOrder, TaskPlanRegistry };
+module.exports = { TASK_AGENT_ROLES, PLAN_LEVELS, PLAN_STATUSES, newTask, blockedTasks, readyTasks, planProgress, validateOrder, GENERATION_MARKER, SUGGEST_SCOPES, buildSuggestPrompt, parseProposal, TaskPlanRegistry };
