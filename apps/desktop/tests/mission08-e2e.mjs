@@ -289,7 +289,7 @@ try {
     await chatPanel.waitFor();
     await chatPanel.locator("select").first().selectOption("openai");
     await chatPanel.locator("label").filter({ hasText: "Model" }).locator("input").fill("e2e-plan-model");
-    await chatPanel.locator("label").filter({ hasText: "Endpoint" }).locator("input").fill("https://api.openai.com/v1/chat/completions");
+    await chatPanel.locator("label").filter({ hasText: /^Endpoint/ }).locator("input").fill("https://api.openai.com/v1/chat/completions");
     await taskView().getByLabel("Plan goal", { exact: true }).fill("E2E regen plan");
     await taskView().getByRole("button", { name: "New plan", exact: true }).click();
     for (const title of ["alpha", "beta", "gamma"]) {
