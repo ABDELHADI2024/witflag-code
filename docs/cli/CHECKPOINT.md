@@ -1,3 +1,17 @@
+# Checkpoint courant — 2026-12-18
+
+Branche : `main`. SHA contrôlé : `dd318e917a0206e9c07506ea02dc090f12037a0f` (avant ce commit documentaire).
+
+- CI push : [CLI](https://github.com/ABDELHADI2024/witflag-code/actions/runs/50287375470), [type audit](https://github.com/ABDELHADI2024/witflag-code/actions/runs/50287375482), [LOT 1](https://github.com/ABDELHADI2024/witflag-code/actions/runs/50287375583), [Desktop](https://github.com/ABDELHADI2024/witflag-code/actions/runs/50287375544) : SUCCESS.
+- Logs CLI relus : Windows job 155108601153 et Linux job 155108601332 : chacun 221 tests, 216 pass, 0 fail, 5 skipped. Windows : ConPTY, sélection provider, login masqué DPAPI, découverte et sortie validés ; test supplémentaire 1 pass. Chromium job 155108601459 : 1 pass, 0 fail.
+- Les cinq tests ignorés ne sont pas certifiés. Aucun nouveau correctif applicatif dans ce checkpoint. Logs type audit, LOT 1 et Desktop non relus durant cette session.
+- PRO-04-E/F/G/H/I, PRO-06/07/08 et écarts PRO-01/02/03/05 : certification exhaustive NOT TESTED ; ne pas déduire leur clôture de la CI globale.
+- Suite : inventorier les critères PRO et leurs tests, traiter sécurité P0 puis restauration CLI et GitHub, sessions, distribution et API/ACP. Windows/Linux prioritaires ; macOS reporté. Licence, sécurité finale et recette réelle restent à certifier. V1.0 stable : NO GO.
+
+---
+
+Archive historique (ne représente pas le HEAD courant) :
+
 # Checkpoint — 2026-12-12 (session 8, interface TUI)
 
 Dépôt : ABDELHADI2024/witflag-code
