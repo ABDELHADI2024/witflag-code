@@ -73,15 +73,20 @@ try {
 
   await check("A02.1 real mouse drag widens the panel (~100px)", async () => {
     const before = await asideWidth();
+    const max = Number(await resizer().getAttribute("aria-valuemax"));
+    const requested = Math.min(100, max - before);
+    assert.ok(requested > 0, `panel already at maximum width: ${before} / ${max}`);
     const box = await resizer().boundingBox();
+    const startX = box.x + box.width / 2;
     const y = box.y + box.height / 2;
-    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.move(startX, y);
     await page.mouse.down();
-    await page.mouse.move(box.x - 100, y, { steps: 6 });
+    await page.mouse.move(startX - requested, y, { steps: 6 });
     await page.mouse.up();
     await page.waitForTimeout(150);
     const after = await asideWidth();
-    assert.ok(after >= before + 80 && after <= before + 120, `expected ~+100px, got ${before} -> ${after}`);
+    const expected = Math.min(max, before + requested);
+    assert.ok(Math.abs(after - expected) <= 6, `drag mismatch: expected ${expected}, got ${before} -> ${after} (max ${max})`);
     await shot("a02-dragged");
   });
 
@@ -140,17 +145,22 @@ try {
   });
 
   await check("A02.6 width persists across an app restart", async () => {
-    // set a distinctive width, then restart with the same profile
+    // Persist a width, then verify it survives restart subject to the
+    // new window's 50% width cap (the headless Electron viewport can differ).
     await resizer().focus();
-    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft"); // 300 + 5*16 = 380
+    for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
     await page.waitForTimeout(150);
     const widthBefore = await asideWidth();
+    const storedBefore = await page.evaluate(() => JSON.parse(localStorage.getItem("witflag.desktop.tasks-panel")));
+    assert.ok(Math.abs(storedBefore.width - widthBefore) <= 6, "current width was not persisted");
     await closeDesktop(app);
     app = undefined;
     await newSession();
     await page.getByText("WITFLAG CODE", { exact: true }).waitFor();
     const widthAfter = await asideWidth();
-    assert.ok(Math.abs(widthAfter - widthBefore) <= 6, `width not persisted: ${widthBefore} -> ${widthAfter}`);
+    const maxAfter = Number(await resizer().getAttribute("aria-valuemax"));
+    const expectedAfter = Math.min(widthBefore, maxAfter);
+    assert.ok(Math.abs(widthAfter - expectedAfter) <= 6, `width not restored within new viewport cap: ${widthBefore} -> ${widthAfter} (max ${maxAfter})`);
     await shot("a02-persisted");
   });
 
