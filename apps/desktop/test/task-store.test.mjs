@@ -471,3 +471,35 @@ test("lifecycle events are emitted", () => {
   reg.finish("p11", "done");
   assert.deepEqual(events.map((e) => e.type), ["plan-created", "plan-created", "plan-confirmed", "plan-started", "task-started", "task-updated", "plan-updated"]);
 });
+
+test("M08 A06: failed task blocks descendants and retry executes the entire chain", async () => {
+  const { reg, planId } = draft("retry-chain", [
+    { id: "a", title: "root" },
+    { id: "b", title: "child", dependencies: ["a"] },
+    { id: "c", title: "grandchild", dependencies: ["b"] },
+  ]);
+  const calls = [];
+  let fail = true;
+  const ws = { async chat({prompt}) {
+    const title = prompt.match(/Your task \(\w+\): ([^\n]+)/)[1];
+    calls.push(title);
+    if (title === "root" && fail) throw Error("controlled failure");
+    return { text: "verified:" + title };
+  }};
+  reg.confirm(planId);
+  reg.start(planId);
+  const plan = reg.get(planId);
+  await runPlan(plan, ws, reg, new Map());
+  assert.deepEqual(plan.tasks.map(t => t.state), ["failed", "blocked", "blocked"]);
+  assert.deepEqual(calls, ["root"]);
+  assert.equal(plan.tasks[0].error, "controlled failure");
+  reg.retry(planId, "a");
+  assert.equal(plan.status, "paused");
+  fail = false;
+  reg.resume(planId);
+  await runPlan(plan, ws, reg, new Map());
+  assert.deepEqual(calls, ["root", "root", "child", "grandchild"]);
+  assert.deepEqual(plan.tasks.map(t => t.state), ["succeeded", "succeeded", "succeeded"]);
+  assert.equal(plan.status, "done");
+  assert.equal(plan.tasks[0].error, null);
+});
