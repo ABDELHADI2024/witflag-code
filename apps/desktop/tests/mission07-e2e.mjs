@@ -304,16 +304,39 @@ try {
     await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
     await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
     await taskView().getByRole("button", { name: "Start", exact: true }).click();
-    await taskView().locator(".task-item.task-running").nth(3).waitFor();
+
+    // Wait until the controlled provider has multiple in-flight tasks. Do not
+    // infer concurrency from rendered row visibility; the provider gate is the
+    // deterministic signal and the task-store suite checks the four-task cap.
+    const startedBeforePause = await app.evaluate(async () => {
+      const deadline = Date.now() + 10000;
+      while (globalThis.__e2eTaskControl.started < 2 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return globalThis.__e2eTaskControl.started;
+    });
+    assert.ok(startedBeforePause >= 2, "fewer than two controlled tasks started: " + startedBeforePause);
+    assert.ok(startedBeforePause <= 4, "runner exceeded the four-task concurrency cap: " + startedBeforePause);
+
     await taskView().getByRole("button", { name: "Pause", exact: true }).click();
     await taskView().locator(".tasks-sub", { hasText: "paused" }).waitFor();
     await app.evaluate(() => globalThis.__e2eTaskControl.pending.splice(0).forEach(release => release()));
-    await taskView().locator(".tasks-progress span", { hasText: "4/6" }).waitFor();
-    assert.equal(await taskView().locator(".task-item.task-pending").count(), 2);
-    assert.equal(await app.evaluate(() => globalThis.__e2eTaskControl.started), 4);
+    await taskView().locator(".tasks-progress span", { hasText: `${startedBeforePause}/6` }).waitFor();
+    assert.equal(await taskView().locator(".task-item.task-pending").count(), 6 - startedBeforePause);
+    await page.waitForTimeout(250);
+    assert.equal(await app.evaluate(() => globalThis.__e2eTaskControl.started), startedBeforePause,
+      "new work started while the plan was paused");
     await shot("e17-paused");
+
     await taskView().getByRole("button", { name: "Resume", exact: true }).click();
-    await taskView().locator(".task-item.task-running").nth(1).waitFor();
+    const startedAfterResume = await app.evaluate(async () => {
+      const deadline = Date.now() + 10000;
+      while (globalThis.__e2eTaskControl.started < 6 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return globalThis.__e2eTaskControl.started;
+    });
+    assert.equal(startedAfterResume, 6, "resume did not schedule all remaining tasks");
     await app.evaluate(() => globalThis.__e2eTaskControl.pending.splice(0).forEach(release => release()));
     await taskView().locator(".tasks-progress span", { hasText: "6/6" }).waitFor();
     await taskView().locator(".tasks-sub", { hasText: "done" }).waitFor();
