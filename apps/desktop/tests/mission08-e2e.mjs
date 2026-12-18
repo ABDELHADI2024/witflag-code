@@ -285,9 +285,11 @@ try {
 
   // ------------------------------------------- M08-A04 regeneration + preview
   await check("A04.0 single-task regeneration: preview then apply", async () => {
-    await page.getByLabel("Provider", { exact: true }).selectOption("openai");
-    await page.getByLabel("Model", { exact: true }).fill("e2e-plan-model");
-    await page.getByLabel("Endpoint", { exact: true }).fill("https://api.openai.com/v1/chat/completions");
+    const chatPanel = page.locator(".assistant-panel");
+    await chatPanel.waitFor();
+    await chatPanel.locator("select").first().selectOption("openai");
+    await chatPanel.locator("label").filter({ hasText: "Model" }).locator("input").fill("e2e-plan-model");
+    await chatPanel.locator("label").filter({ hasText: "Endpoint" }).locator("input").fill("https://api.openai.com/v1/chat/completions");
     await taskView().getByLabel("Plan goal", { exact: true }).fill("E2E regen plan");
     await taskView().getByRole("button", { name: "New plan", exact: true }).click();
     for (const title of ["alpha", "beta", "gamma"]) {
