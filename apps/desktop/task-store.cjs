@@ -260,6 +260,7 @@ class TaskPlanRegistry {
     for (const d of p.tasks) {
       if (d.state === "blocked" && d.dependencies.every((dep) => { const dd = p.tasks.find((x) => x.id === dep); return dd && dd.state === "succeeded"; })) d.state = "pending";
     }
+    if (["done", "failed", "cancelled"].includes(p.status)) p.status = "paused";
     this.emit({ type: "task-retried", planId: p.id, taskId: t.id, progress: planProgress(p.tasks) });
     return p;
   }
@@ -520,6 +521,10 @@ async function runPlan(plan, ws, registry, handles) {
   try {
     while (true) {
       if (plan.status === "running") {
+        for (const task of plan.tasks) {
+          if (task.state === "blocked" && task.dependencies.every(id => plan.tasks.some(dep => dep.id === id && dep.state === "succeeded"))) registry.markTask(plan.id, task.id, "pending", { error: null });
+        }
+        for (const task of blockedTasks(plan.tasks)) registry.markTask(plan.id, task.id, "blocked");
         for (const task of readyTasks(plan.tasks)) {
           if (inFlight.size >= MAX_PARALLEL_TASKS) break;
           if (plan.status !== "running") break; // a pause/cancel landed mid-scheduling
