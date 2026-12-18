@@ -51,11 +51,11 @@ export function useTaskPlan(notify: NotifyFn, providerRoute: TaskProviderRoute):
         setTaskPlans(old => {
           const found = old.find(x => x.id === data.planId);
           if (found) {
-            if (progress) found.progress = progress;
-            if (data.type === "plan-updated" && "status" in data && data.status) found.status = data.status;
-            return old;
+            const status = data.type === "plan-updated" && "status" in data && data.status ? data.status : found.status;
+            if (!progress && status === found.status) return old;
+            return old.map(x => x.id === data.planId ? { ...x, status, progress: progress ?? x.progress } : x);
           }
-          if (data.type === "plan-created") old.push({ id: data.planId, goal: "", status: "draft", progress: progress ?? ZERO_TASK_PROGRESS });
+          if (data.type === "plan-created") return [...old, { id: data.planId, goal: "", status: "draft", progress: progress ?? ZERO_TASK_PROGRESS }];
           return old;
         });
         // Keep the current plan's status in sync so the execution controls
