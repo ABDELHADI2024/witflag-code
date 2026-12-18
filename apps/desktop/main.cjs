@@ -171,7 +171,7 @@ return {chatId};});
   // Cancel of an active operation (M08-A05): mark pending/running tasks
   // cancelled AND abort the in-flight provider calls; obtained results stay.
   ipcMain.handle("task:plan-cancel",async(e,planId)=>{trusted(e);const p=taskRegistry.cancel(planId);cancelPlanOperations(planId);return {id:p.id,status:p.status};});
-  ipcMain.handle("task:plan-retry",async(e,planId,taskId)=>{trusted(e);const p=taskRegistry.retry(planId,taskId);return {id:p.id,progress:planProgress(p.tasks)};});
+  ipcMain.handle("task:plan-retry",async(e,planId,taskId)=>{trusted(e);if(!workspace)throw Error("No workspace");const previous=taskRegistry.get(planId);const wasTerminal=previous&&["done","failed","cancelled"].includes(previous.status);const p=taskRegistry.retry(planId,taskId);if(wasTerminal)taskRegistry.resume(planId);if(p.status==="running")beginPlanExecution(p);return {id:p.id,progress:planProgress(p.tasks)};});
   // ---- Extended Task Agent IPC ----
   ipcMain.handle("task:plan-edit",async(e,planId,taskId,patch)=>{trusted(e);const p=taskRegistry.editTask(planId,taskId,patch);return {id:p.id,progress:planProgress(p.tasks)};});
   ipcMain.handle("task:plan-delete",async(e,planId,taskId)=>{trusted(e);const p=taskRegistry.deleteTask(planId,taskId);return {id:p.id,progress:planProgress(p.tasks)};});
