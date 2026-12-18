@@ -30,9 +30,9 @@ export function App(){
  // dedicated hooks (moved verbatim). App keeps composition, navigation and
  // workspace/editor concerns. Behaviour is unchanged; all Mission 07 E2E
  // selectors (classes, aria-labels) are preserved in the extracted components.
- const taskPlan=useTaskPlan(notify);
- const agentsModel=useAgents(notify);
  const chat=useChat(setError);
+ const taskPlan=useTaskPlan(notify,{providerId:chat.chatProviderId,modelId:chat.chatModelId,endpoint:chat.chatEndpoint});
+ const agentsModel=useAgents(notify);
  const [tabs,setTabs]=useState<string[]>([]),[assistant,setAssistant]=useState(true),[panel,setPanel]=useState("None");
  const [query,setQuery]=useState(""),[results,setResults]=useState<{path:string;line:number}[]>([]),[searchNote,setSearchNote]=useState("");
  const [settings,setSettings]=useState<AppSettings>(()=>loadSettings());
