@@ -353,8 +353,38 @@ try {
   });
 
   await check("E23 panel resizing", async () => {
-    return { status: "NOT IMPLEMENTED", reason:
-      "no panel resize UI exists in the current build (fixed-width tasks aside, fixed-height bottom panels); the PanelResizer component is a target-structure item, not a regression" };
+    const dock = page.getByLabel("Task Agent dock", { exact: true });
+    const handle = dock.getByRole("separator", { name: "Resize the tasks panel" });
+    await handle.waitFor();
+    const width = async () => Number(await handle.getAttribute("aria-valuenow"));
+    const initial = await width();
+    const bounds = await handle.boundingBox();
+    assert.ok(bounds, "resize handle has no bounds");
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width / 2 - 40, bounds.y + bounds.height / 2, { steps: 8 });
+    await page.mouse.up();
+    assert.ok(await width() > initial, "mouse drag did not widen dock");
+    const widened = await width();
+    await handle.focus();
+    await handle.press("ArrowRight");
+    assert.ok(await width() < widened, "keyboard did not shrink dock");
+    await handle.press("Home");
+    assert.equal(await width(), Number(await handle.getAttribute("aria-valuemin")));
+    await handle.press("End");
+    assert.equal(await width(), Number(await handle.getAttribute("aria-valuemax")));
+    await handle.dblclick();
+    assert.equal(await width(), Math.min(300, Number(await handle.getAttribute("aria-valuemax"))));
+    await dock.getByRole("button", { name: "Hide tasks panel" }).click();
+    assert.equal(await handle.count(), 0);
+    await dock.getByRole("button", { name: "Show tasks panel" }).click();
+    await handle.waitFor();
+    await handle.press("ArrowLeft");
+    const savedWidth = await width();
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("witflag.desktop.tasks-panel")));
+    assert.equal(stored.width, savedWidth, "dock width was not persisted");
+    assert.equal(stored.collapsed, false);
+    await shot("e23-resize");
   });
 
   await check("E24 unauthorized operations are refused", async () => {
