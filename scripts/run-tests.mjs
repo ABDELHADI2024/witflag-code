@@ -17,6 +17,11 @@ for(const pkg of readdirSync(packages,{withFileTypes:true})){
 // could be green while the CLI suite was broken.
 const cliTestDir=join(root,"apps","cli","test");
 for(const entry of readdirSync(cliTestDir,{withFileTypes:true}))if(entry.isFile()&&entry.name.endsWith(".test.mjs"))files.push(join(cliTestDir,entry.name));
+// Desktop tests (apps/desktop/test/*.test.mjs): IPC contract matrix and the
+// task/agent store logic (Mission 07). Discovered here so `npm test` covers
+// them alongside the CLI and package suites.
+const desktopTestDir=join(root,"apps","desktop","test");
+for(const entry of readdirSync(desktopTestDir,{withFileTypes:true}))if(entry.isFile()&&entry.name.endsWith(".test.mjs"))files.push(join(desktopTestDir,entry.name));
 files.sort();
 if(!files.length)throw Error("No tests discovered");
 if(process.argv.length===3&&process.argv[2]==="--list"){console.log(JSON.stringify(files.map(f=>f.slice(root.length).replace(/^[/\\\\]/,"").replaceAll("\\\\","/")),null,2));process.exit(0);}

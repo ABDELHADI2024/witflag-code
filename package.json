@@ -10,6 +10,8 @@
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "test:list": "node scripts/run-tests.mjs --list",
+    "test:desktop": "node --test \"apps/desktop/test/*.test.mjs\"",
+    "typecheck:desktop": "npm run typecheck --workspace @witflag/desktop",
     "build": "npm run build --workspace @witflag/desktop",
     "test:electron": "node apps/desktop/tests/smoke.mjs"
   },

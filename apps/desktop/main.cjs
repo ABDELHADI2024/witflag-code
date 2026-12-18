@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,session,safeStorage}=require("electron");
+﻿const {app,BrowserWindow,ipcMain,dialog,session,safeStorage}=require("electron");
 const {autoUpdater}=require("electron-updater");
 const path=require("node:path");
 const fs=require("node:fs/promises");
@@ -8,6 +8,54 @@ const entry=path.join(__dirname,"dist","index.html");
 let win,workspace,opening=false;
 let browserSession=null;
 const browserSessions=new Map();
+// Task and agent logic lives in task-store.cjs / agent-store.cjs: pure
+// modules shared with the test suite. The main process owns IPC, the
+// workspace execution and persistence only.
+const {TaskPlanRegistry,planProgress,runPlan,buildSuggestPrompt,parseProposal}=require("./task-store.cjs");
+const {AgentRegistry}=require("./agent-store.cjs");
+const taskEventListeners=new Set();
+// Every registry mutation emits an event; persistence rides on the same seam
+// so a plan survives restarts without the handlers knowing about the file.
+function emitTaskEvent(data){for(const cb of taskEventListeners)cb(data);persistTaskPlans();}
+const taskRegistry=new TaskPlanRegistry({emit:emitTaskEvent});
+const runningPlans=new Set();
+const taskPlansPath=path.join(app.getPath("userData"),"witflag-task-plans.json");
+const MAX_PERSISTED_TASK_PLANS=128;
+let taskPersistQueue=Promise.resolve();
+async function writeTaskStore(plans){if(plans.length>MAX_PERSISTED_TASK_PLANS)throw Error("Task store capacity exceeded");const temp=taskPlansPath+".tmp-"+randomUUID();await fs.writeFile(temp,JSON.stringify(plans,null,2),{encoding:"utf8",mode:0o600,flag:"wx"});await fs.chmod(temp,0o600);await fs.rename(temp,taskPlansPath).catch(async e=>{await fs.unlink(temp).catch(()=>{});throw e;});}
+function persistTaskPlans(){const plans=Array.from(taskRegistry.plans.values());taskPersistQueue=taskPersistQueue.then(()=>writeTaskStore(plans)).catch(err=>{console.error("Task persistence failed:",err&&err.message?err.message:err);});return taskPersistQueue;}
+// Hydration: a corrupted store starts empty; plans left "running" by a crash
+// come back as "paused" because the executor cannot resume their state.
+async function initTaskRegistry(){try{const stat=await fs.lstat(taskPlansPath);if(stat.isSymbolicLink()||!stat.isFile()||stat.size>4194304||stat.nlink!==1)return 0;const data=JSON.parse(await fs.readFile(taskPlansPath,"utf8"));if(!Array.isArray(data))return 0;let loaded=0;for(const p of data){try{if(!p||typeof p.id!=="string"||typeof p.goal!=="string"||!Array.isArray(p.tasks))continue;if(p.status==="running")p.status="paused";taskRegistry.plans.set(p.id,p);loaded++;}catch{ }}return loaded;}catch(e){if(e&&e.code!=="ENOENT")console.error("Task store could not be read; starting empty:",e&&e.message?e.message:e);return 0;}}
+// Agent registry (Lot 08/10). Identity, configuration, lifecycle and
+// validation are delegated to AgentRegistry; profiles come from the common
+// engine catalog bundled as agent-catalog.cjs (never duplicated here).
+const agentEventListeners=new Set();
+function emitAgentEvent(data){for(const cb of agentEventListeners)cb(data);}
+let agentRegistry=null;
+const agentsPath=path.join(app.getPath("userData"),"witflag-agents.json");
+const MAX_PERSISTED_AGENTS=512;
+let agentPersistQueue=Promise.resolve();
+const withAgentStore=(task)=>{const run=agentPersistQueue.catch(()=>{}).then(task);agentPersistQueue=run.catch(()=>{});return run;};
+// The agent store follows the vault hardening pattern: no symlinks, regular
+// file only, size and link-count checks, atomic rename, 0600 permissions.
+async function readAgentStore(){let stat;try{stat=await fs.lstat(agentsPath);}catch(e){if(e.code==="ENOENT")return[];throw e;}if(stat.isSymbolicLink()||!stat.isFile()||stat.size>2097152||stat.nlink!==1)throw Error("Invalid agent store");const handle=await fs.open(agentsPath,"r");try{const opened=await handle.stat();if(!opened.isFile()||opened.size>2097152||opened.nlink!==1||opened.dev!==stat.dev||opened.ino!==stat.ino)throw Error("Invalid agent store");const data=JSON.parse(await handle.readFile("utf8"));if(!Array.isArray(data)||data.length>MAX_PERSISTED_AGENTS)throw Error("Invalid agent store");return data;}finally{await handle.close();}}
+async function writeAgentStore(entries){if(entries.length>MAX_PERSISTED_AGENTS)throw Error("Agent store capacity exceeded");const temp=agentsPath+".tmp-"+randomUUID();await fs.writeFile(temp,JSON.stringify(entries,null,2),{encoding:"utf8",mode:0o600,flag:"wx"});await fs.chmod(temp,0o600);await fs.rename(temp,agentsPath).catch(async e=>{await fs.unlink(temp).catch(()=>{});throw e;});}
+function persistAgentStore(){return withAgentStore(async()=>{await writeAgentStore(agentRegistry.snapshot());});}
+async function initAgentRegistry(){const {profiles}=require("./agent-catalog.cjs");agentRegistry=new AgentRegistry({profiles,emit:emitAgentEvent,onChange:()=>{persistAgentStore().catch(err=>{console.error("Agent persistence failed:",err&&err.message?err.message:err);});}});try{const entries=await readAgentStore();const {loaded,skipped}=agentRegistry.loadAll(entries);if(skipped)console.warn(`Agent store: skipped ${skipped} invalid entr${skipped===1?"y":"ies"}`);return loaded;}catch(err){console.error("Agent store could not be read; starting empty:",err&&err.message?err.message:err);return 0;}}
+// Inter-agent message queue (Lot 14). Prevents infinite loops via maxDepth.
+const messageQueue=[];
+const MAX_MESSAGE_DEPTH=10;
+function routeMessage(msg){if(msg.depth>=MAX_MESSAGE_DEPTH)return;messageQueue.push(msg);processMessageQueue();}
+function processMessageQueue(){while(messageQueue.length){const msg=messageQueue.shift();const target=agentRegistry?agentRegistry.get(msg.to):null;if(target&&target.onMessage){try{target.onMessage(msg);}catch(e){console.error('Agent message handler error:',e.message);}}emitAgentEvent({type:'agent-message',message:msg});}}
+// Bounded parallel task execution (Lot 07/42, Mission 08 A05): the runner
+// lives in task-store.cjs (unit-testable). In-flight provider calls keep a
+// chatStream handle so a plan cancellation can abort them — the precise
+// semantics (plan pause vs cooperative pause vs non-interruptible operation
+// vs cancel of an active operation) are documented in task-store.cjs.
+const taskHandles=new Map();
+function cancelPlanOperations(planId){for(const [key,handle]of Array.from(taskHandles)){if(key.startsWith(planId+":")){try{handle.cancel();}catch{ }taskHandles.delete(key);}}}
+function beginPlanExecution(plan){if(runningPlans.has(plan.id))return;const ws=workspace;if(!ws)return;runningPlans.add(plan.id);runPlan(plan,ws,taskRegistry,taskHandles).finally(()=>{runningPlans.delete(plan.id);});}
 const vaultPath=path.join(app.getPath("userData"),"witflag-provider-vault.json");
 let vaultQueue=Promise.resolve();
 const withVault=(task)=>{const run=vaultQueue.catch(()=>{}).then(task);vaultQueue=run.catch(()=>{});return run;};
@@ -18,7 +66,11 @@ const providerIdOk=(v)=>typeof v==="string"&&/^[a-z][a-z0-9-]{0,63}$/.test(v);
 const isLocalHttp=(url)=>url.protocol==="http:"&&["localhost","localhost.","127.0.0.1","[::1]"].includes(url.hostname);
 const endpointOrigin=(endpoint)=>{const url=new URL(endpoint);if((url.protocol!=="https:"&&!isLocalHttp(url))||url.username||url.password||url.search||url.hash)throw Error("Invalid provider endpoint");return url.origin;};
 const validProviderEndpoint=(endpoint)=>{try{const url=new URL(endpoint);return (url.protocol==="https:"||isLocalHttp(url))&&!url.username&&!url.password&&!url.search&&!url.hash;}catch{return false;}};
-app.whenReady().then(()=>{
+app.whenReady().then(async()=>{
+  // Restore persisted agents and task plans before any handler can serve
+  // them; a corrupted store starts empty instead of bricking the app.
+  await initAgentRegistry();
+  await initTaskRegistry();
   session.defaultSession.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
   session.defaultSession.setPermissionCheckHandler(()=>false);
   session.defaultSession.webRequest.onHeadersReceived((details,callback)=>{
@@ -108,6 +160,51 @@ return {chatId};});
   ipcMain.handle("browser:activeTab",async(e,sessionId)=>{trusted(e);const sess=await resolveSession(e,sessionId);return {tab:sess.session.getActiveTab(),ok:true};});
   ipcMain.handle("update:install",async()=>{await autoUpdater.quitAndInstall();return {ok:true};});
   ipcMain.handle("update:dismiss",()=>{return {ok:true};});
+  // ---- Task Agent IPC (Lot 07/42) - state owned by TaskPlanRegistry ----
+  ipcMain.handle("task:plan-create",async(e,plan)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.createPlan(plan);return {id:p.id,plan:p};});
+  ipcMain.handle("task:plan-load",async(e,planId)=>{trusted(e);const p=taskRegistry.get(planId);if(!p)throw Error("Plan not found");return {id:p.id,plan:p};});
+  ipcMain.handle("task:plan-load-latest",async e=>{trusted(e);let latest=null;for(const [id,p]of taskRegistry.plans){if(!latest||p.createdAt>latest.createdAt)latest={id,...p};}if(!latest)throw Error("No plan");return {id:latest.id,plan:latest};});
+  ipcMain.handle("task:plan-confirm",async(e,planId)=>{trusted(e);const p=taskRegistry.confirm(planId);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-start",async(e,planId)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.start(planId);beginPlanExecution(p);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-pause",async(e,planId)=>{trusted(e);const p=taskRegistry.pause(planId);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-resume",async(e,planId)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.resume(planId);if(p.status==="running")beginPlanExecution(p);return {id:p.id,status:p.status};});
+  // Cancel of an active operation (M08-A05): mark pending/running tasks
+  // cancelled AND abort the in-flight provider calls; obtained results stay.
+  ipcMain.handle("task:plan-cancel",async(e,planId)=>{trusted(e);const p=taskRegistry.cancel(planId);cancelPlanOperations(planId);return {id:p.id,status:p.status};});
+  ipcMain.handle("task:plan-retry",async(e,planId,taskId)=>{trusted(e);if(!workspace)throw Error("No workspace");const previous=taskRegistry.get(planId);const wasTerminal=previous&&["done","failed","cancelled"].includes(previous.status);const p=taskRegistry.retry(planId,taskId);if(wasTerminal)taskRegistry.resume(planId);if(p.status==="running")beginPlanExecution(p);return {id:p.id,progress:planProgress(p.tasks)};});
+  // ---- Extended Task Agent IPC ----
+  ipcMain.handle("task:plan-edit",async(e,planId,taskId,patch)=>{trusted(e);const p=taskRegistry.editTask(planId,taskId,patch);return {id:p.id,progress:planProgress(p.tasks)};});
+  ipcMain.handle("task:plan-delete",async(e,planId,taskId)=>{trusted(e);const p=taskRegistry.deleteTask(planId,taskId);return {id:p.id,progress:planProgress(p.tasks)};});
+  ipcMain.handle("task:plan-reorder",async(e,planId,fromIndex,toIndex)=>{trusted(e);const p=taskRegistry.reorder(planId,fromIndex,toIndex);return {id:p.id,progress:planProgress(p.tasks)};});
+  ipcMain.handle("task:plan-regenerate",async(e,planId,newTasks)=>{trusted(e);const p=taskRegistry.regenerate(planId,newTasks);return {id:p.id,progress:planProgress(p.tasks)};});
+  // Task plans persist in the Desktop task store (userData JSON), not in the
+  // workspace mission store: the Task Plan shape is a Task Agent concept and
+  // does not satisfy the Mission Plan contract (validatePlan).
+  ipcMain.handle("task:plan-save",async(e,planId)=>{trusted(e);const p=taskRegistry.get(planId);if(!p)throw Error("Plan not found");await persistTaskPlans();return {saved:true,id:p.id};});
+  // ---- Regeneration with preview (Mission 08, M08-A04) ----
+  // suggest: prompt -> provider route (same route as task execution, so the
+  // workspace quota/budget machinery applies) -> validated proposal. Nothing
+  // is mutated; the renderer must show the preview and ask for confirmation.
+  ipcMain.handle("task:plan-suggest",async(e,input)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.get(input&&input.planId);if(!p)throw Error("Plan not found");const prompt=buildSuggestPrompt(p,input.scope,input.taskId,input.fromIndex,input.toIndex);const providerId=typeof input.providerId==="string"&&input.providerId?input.providerId:"synthetic";const modelId=typeof input.modelId==="string"&&input.modelId?input.modelId:(providerId==="synthetic"?"fixture":"default");const endpoint=typeof input.endpoint==="string"?input.endpoint:"";const result=await workspace.chat({prompt,providerId,modelId,endpoint});const tasks=parseProposal(result.text);return {scope:input.scope,taskId:input.taskId,fromIndex:input.fromIndex,toIndex:input.toIndex,goal:p.goal,level:p.level,tasks};});
+  // apply: the renderer's tasks are re-validated (defense in depth — the
+  // renderer is not trusted), then applied with preservation rules.
+  ipcMain.handle("task:plan-apply-proposal",async(e,input)=>{trusted(e);const p=taskRegistry.get(input&&input.planId);if(!p)throw Error("Plan not found");const tasks=parseProposal(JSON.stringify({tasks:input.tasks}));const {plan,preserved,applied,unchanged}=taskRegistry.applyProposal(input.planId,tasks,input.scope,input.taskId,input.fromIndex,input.toIndex);return {id:plan.id,status:plan.status,preserved,applied,unchanged};});
+  ipcMain.on("task:subscribe",(e)=>{trusted(e);taskEventListeners.add(data=>{if(!e.sender.isDestroyed())e.sender.send("task:event",data);});e.sender.send("task:plans",taskRegistry.list());});
+  // ---- Agent Management IPC (Lot 08/09/11/12) - state owned by AgentRegistry ----
+  ipcMain.handle("agent:create",async(e,agentDef)=>{trusted(e);const a=agentRegistry.create(agentDef);return {id:a.id,state:a.state};});
+  ipcMain.handle("agent:edit",async(e,agentId,patch)=>{trusted(e);const a=agentRegistry.edit(agentId,patch);return {id:agentId,agent:a};});
+  ipcMain.handle("agent:duplicate",async(e,agentId,newId)=>{trusted(e);const a=agentRegistry.duplicate(agentId,newId);return {id:a.id,state:a.state};});
+  ipcMain.handle("agent:configure",async(e,agentId,config)=>{trusted(e);const a=agentRegistry.configure(agentId,config);return {id:agentId,agent:a};});
+  ipcMain.handle("agent:enable",async(e,agentId)=>{trusted(e);const a=agentRegistry.enable(agentId);return {id:agentId,state:a.state};});
+  ipcMain.handle("agent:disable",async(e,agentId)=>{trusted(e);const a=agentRegistry.disable(agentId);return {id:agentId,state:a.state};});
+  ipcMain.handle("agent:delete",async(e,agentId)=>{trusted(e);agentRegistry.remove(agentId);return {id:agentId};});
+  ipcMain.handle("agent:import",async(e,agentDef)=>{trusted(e);const a=agentRegistry.importAgent(agentDef);return {id:a.id};});
+  ipcMain.handle("agent:export",async(e,agentId)=>{trusted(e);return agentRegistry.exportAgent(agentId);});
+  // Full instances (not summaries): the renderer hydrates its registry from
+  // this list and keeps it fresh through agent events.
+  ipcMain.handle("agent:list",async e=>{trusted(e);return agentRegistry.snapshot();});
+  ipcMain.handle("agent:message",async(e,msg)=>{trusted(e);if(!msg||typeof msg.from!=="string"||typeof msg.to!=="string"||typeof msg.type!=="string")throw Error("Invalid message");const target=agentRegistry.get(msg.to);if(!target)throw Error("Target agent not found");if(!agentRegistry.get(msg.from))throw Error("Source agent not found");if(target.state==="disabled")throw Error("Target agent is disabled");routeMessage({...msg,depth:(msg.depth||0)+1,timestamp:new Date().toISOString()});return {accepted:true};});
+  ipcMain.on("agent:subscribe",(e)=>{trusted(e);agentEventListeners.add(data=>{if(!e.sender.isDestroyed())e.sender.send("agent:event",data);});e.sender.send("agent:list",agentRegistry.list());});
   win.loadFile(entry);
 });
 app.on("window-all-closed",()=>app.quit());

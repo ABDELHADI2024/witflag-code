@@ -1,10 +1,12 @@
-import { _electron as electron } from "playwright";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-const desktop=fileURLToPath(new URL("../",import.meta.url));
+import { join } from "node:path";
+// Mission 07 (M07-ELECTRON-001/002): launch through the shared helper so the
+// desktop path is always resolve()-normalized. A trailing separator in the
+// app argument corrupts the Win32 command line and the Electron handshake
+// never completes on Windows.
+import { launchDesktop, closeDesktop } from "./launch-helper.mjs";
 const root=await mkdtemp(join(tmpdir(),"witflag-ui-"));
 const fixture=join(root,"fixture"),profile=join(root,"profile"),out=process.env.WITFLAG_EVIDENCE_DIR||join(root,"evidence");
 await mkdir(fixture);await mkdir(profile);await mkdir(out);
@@ -13,7 +15,7 @@ await writeFile(join(fixture,"sample.txt"),marker);
 const results=[],errors=[];
 let app;
 try{
- app=await electron.launch({args:[desktop,"--user-data-dir="+profile],cwd:desktop,timeout:30000});
+ app=await launchDesktop({userDataDir:profile,timeout:30000});
  const page=await app.firstWindow({timeout:20000});
  page.setDefaultTimeout(10000);
  page.on("pageerror",()=>errors.push("renderer exception"));
@@ -67,4 +69,4 @@ try{
  await check("saved fixture content",async()=>assert.equal(await readFile(join(fixture,"sample.txt"),"utf8"),"synthetic draft"));
  results.push({name:"renderer exceptions",status:errors.length?"FAIL":"PASS",count:errors.length});
 }catch(error){results.push({name:"launch or harness",status:"FAIL",reason:error instanceof Error?error.message:"unknown"});}
-finally{if(app)try{await app.close();}catch{results.push({name:"shutdown",status:"FAIL"});}await writeFile(join(out,"results.json"),JSON.stringify({results,limitations:["native picker and approval dialog substituted","no live agents","no full security test","external writers can still race after the final identity check"]},null,2));console.log("Smoke results:",JSON.stringify(results));console.log("Local evidence directory:",out);process.exitCode=results.some(r=>r.status==="FAIL")?1:0;}
+finally{await closeDesktop(app);await writeFile(join(out,"results.json"),JSON.stringify({results,limitations:["native picker and approval dialog substituted","no live agents","no full security test","external writers can still race after the final identity check"]},null,2));console.log("Smoke results:",JSON.stringify(results));console.log("Local evidence directory:",out);process.exitCode=results.some(r=>r.status==="FAIL")?1:0;}

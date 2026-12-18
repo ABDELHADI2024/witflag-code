@@ -1,0 +1,84 @@
+name: WITFLAG Desktop
+on:
+  push:
+    branches: [main, feat/mission07-task-desktop, feat/consolidation-mission06]
+    paths: ['apps/desktop/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-desktop.yml']
+  pull_request:
+    paths: ['apps/desktop/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-desktop.yml']
+  workflow_dispatch:
+concurrency:
+  group: witflag-desktop-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run typecheck --workspace @witflag/desktop
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run test:desktop
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run build
+  # Mission 07 (M07-ELECTRON-006): real Electron launch on Windows — the
+  # platform where the trailing-separator launch bug lived. Needs the Electron
+  # binary (install scripts enabled) and a built renderer.
+  electron-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm run test:electron
+      - run: node apps/desktop/tests/mission07-e2e.mjs
+        env:
+          WITFLAG_EVIDENCE_DIR: ${{ runner.temp }}\witflag-e2e-evidence
+      - run: node apps/desktop/tests/mission08-e2e.mjs
+        env:
+          WITFLAG_EVIDENCE_DIR: ${{ runner.temp }}\witflag-mission08-e2e-evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-e2e-evidence
+          path: ${{ runner.temp }}\witflag-e2e-evidence
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-mission08-e2e-evidence
+          path: ${{ runner.temp }}\witflag-mission08-e2e-evidence
+          if-no-files-found: ignore
+          retention-days: 7
