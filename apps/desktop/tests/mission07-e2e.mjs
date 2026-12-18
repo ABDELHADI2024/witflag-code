@@ -127,8 +127,8 @@ try {
     // Test-process-only provider seam: wrap the workspace factory before opening.
     // No production IPC, environment flag or renderer-controlled test switch.
     await app.evaluate(() => {
-      const Module = require("node:module");
-      const filename = require("node:path").join(process.cwd(), "workspace-host.cjs");
+      const Module = process.getBuiltinModule("node:module");
+      const filename = process.getBuiltinModule("node:path").join(process.cwd(), "workspace-host.cjs");
       const originalLoad = Module._load;
       const control = { pending: [], started: 0, failed: false };
       globalThis.__e2eTaskControl = control;
@@ -140,14 +140,14 @@ try {
           const original = ws.chatStream.bind(ws);
           return { ...ws, chatStream(input, emit) {
             const prompt = input.prompt || "";
-            if (!prompt.startsWith("Overall goal: E2E pause goal\\n") && !prompt.startsWith("Overall goal: E2E retry goal\\n")) return original(input, emit);
+            if (!prompt.startsWith("Overall goal: E2E pause goal\n") && !prompt.startsWith("Overall goal: E2E retry goal\n")) return original(input, emit);
             control.started++;
             let resolve, reject;
             const result = new Promise((yes, no) => { resolve = yes; reject = no; });
-            if (prompt.startsWith("Overall goal: E2E retry goal\\n") && !control.failed) {
+            if (prompt.startsWith("Overall goal: E2E retry goal\n") && !control.failed) {
               control.failed = true;
               reject(new Error("E2E controlled failure"));
-            } else if (prompt.startsWith("Overall goal: E2E pause goal\\n")) {
+            } else if (prompt.startsWith("Overall goal: E2E pause goal\n")) {
               control.pending.push(() => { emit({type:"text",text:"controlled success"}); resolve(); });
             } else {
               emit({type:"text",text:"controlled recovery"}); resolve();
