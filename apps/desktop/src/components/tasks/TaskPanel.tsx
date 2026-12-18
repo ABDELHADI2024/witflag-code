@@ -84,6 +84,10 @@ export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPau
     const succeeded = tasks.filter((t) => t.state === "succeeded").length;
     return { total, succeeded, percent: total ? Math.round((succeeded / total) * 100) : 0 };
   }, [currentPlan]);
+  // Mission 08 (M08-A05): while the plan is paused, in-flight provider calls
+  // are non-interruptible — the UI must say so instead of showing a bare
+  // "paused" (they settle on their own and keep their results).
+  const activeCount = currentPlan ? currentPlan.tasks.filter((t) => t.state === "running").length : 0;
 
   const plan = currentPlan;
   const editable = plan ? plan.status === "draft" || plan.status === "confirmed" : false;
@@ -135,6 +139,13 @@ export function TaskPanel({ currentPlan, onNew, onAdd, onConfirm, onStart, onPau
               <div className="tasks-sub">
                 {plan.level} · {plan.status} · {progress.total} total · {progress.succeeded} done · {progress.percent}%
               </div>
+              {plan.status === "paused" ? (
+                <div className="tasks-active-note" role="status">
+                  {activeCount > 0
+                    ? `Paused — ${activeCount} operation(s) still active (non-interruptible); results obtained so far are preserved.`
+                    : "Paused — all active operations settled. Resume to continue."}
+                </div>
+              ) : null}
             </div>
             <div className="tasks-actions">
               {plan.status === "draft" ? <button type="button" onClick={onConfirm}>Confirm</button> : null}

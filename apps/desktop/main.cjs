@@ -11,7 +11,7 @@ const browserSessions=new Map();
 // Task and agent logic lives in task-store.cjs / agent-store.cjs: pure
 // modules shared with the test suite. The main process owns IPC, the
 // workspace execution and persistence only.
-const {TaskPlanRegistry,planProgress,readyTasks,buildSuggestPrompt,parseProposal}=require("./task-store.cjs");
+const {TaskPlanRegistry,planProgress,runPlan,buildSuggestPrompt,parseProposal}=require("./task-store.cjs");
 const {AgentRegistry}=require("./agent-store.cjs");
 const taskEventListeners=new Set();
 // Every registry mutation emits an event; persistence rides on the same seam
@@ -48,14 +48,14 @@ const messageQueue=[];
 const MAX_MESSAGE_DEPTH=10;
 function routeMessage(msg){if(msg.depth>=MAX_MESSAGE_DEPTH)return;messageQueue.push(msg);processMessageQueue();}
 function processMessageQueue(){while(messageQueue.length){const msg=messageQueue.shift();const target=agentRegistry?agentRegistry.get(msg.to):null;if(target&&target.onMessage){try{target.onMessage(msg);}catch(e){console.error('Agent message handler error:',e.message);}}emitAgentEvent({type:'agent-message',message:msg});}}
-// Bounded parallel task execution (Lot 07/42). Ready tasks run concurrently
-// up to MAX_PARALLEL_TASKS; dependencies are honoured by readyTasks; pause and
-// cancel stop new scheduling while in-flight tasks are allowed to settle.
-const MAX_PARALLEL_TASKS=4;
-function taskPrompt(plan,task){return `Overall goal: ${plan.goal}\nYour task (${task.agent}): ${task.title}\n${task.objective?"Objective: "+task.objective:""}\n${task.expectedResult?"Expected result: "+task.expectedResult:""}\nAllowed tools: read,write,terminal\nComplete this task and answer with what you did.`;}
-async function runTask(plan,ws,task){const tasksSnapshot=plan.tasks;try{const result=await ws.chat({prompt:taskPrompt(plan,task),providerId:"synthetic",modelId:"default",endpoint:""});if(tasksSnapshot!==plan.tasks)throw Error("Plan mutated");const live=plan.tasks.find(x=>x.id===task.id);if(!live||live.state!=="running")return;taskRegistry.markTask(plan.id,task.id,"succeeded",{result:result.text||"done"});}catch(err){const live=plan.tasks.find(x=>x.id===task.id);if(!live||live.state!=="running")return;taskRegistry.markTask(plan.id,task.id,"failed",{error:String(err&&err.message?err.message:err)});}}
-async function runPlan(plan,ws){const inFlight=new Map();try{while(true){if(plan.status==="running"){for(const task of readyTasks(plan.tasks)){if(inFlight.size>=MAX_PARALLEL_TASKS)break;if(plan.status!=="running")break;taskRegistry.markTaskStarted(plan.id,task.id);inFlight.set(task.id,runTask(plan,ws,task).finally(()=>{inFlight.delete(task.id);}));}}if(inFlight.size===0)break;await Promise.race([...inFlight.values()]);}if(plan.status==="running"){const settled=plan.tasks.every(t=>["succeeded","failed","blocked","cancelled"].includes(t.state));taskRegistry.finish(plan.id,settled?"done":"paused");}}catch(err){taskRegistry.finish(plan.id,"failed",{error:String(err&&err.message?err.message:err)});}}
-function beginPlanExecution(plan){if(runningPlans.has(plan.id))return;const ws=workspace;if(!ws)return;runningPlans.add(plan.id);runPlan(plan,ws).finally(()=>{runningPlans.delete(plan.id);});}
+// Bounded parallel task execution (Lot 07/42, Mission 08 A05): the runner
+// lives in task-store.cjs (unit-testable). In-flight provider calls keep a
+// chatStream handle so a plan cancellation can abort them — the precise
+// semantics (plan pause vs cooperative pause vs non-interruptible operation
+// vs cancel of an active operation) are documented in task-store.cjs.
+const taskHandles=new Map();
+function cancelPlanOperations(planId){for(const [key,handle]of Array.from(taskHandles)){if(key.startsWith(planId+":")){try{handle.cancel();}catch{ }taskHandles.delete(key);}}}
+function beginPlanExecution(plan){if(runningPlans.has(plan.id))return;const ws=workspace;if(!ws)return;runningPlans.add(plan.id);runPlan(plan,ws,taskRegistry,taskHandles).finally(()=>{runningPlans.delete(plan.id);});}
 const vaultPath=path.join(app.getPath("userData"),"witflag-provider-vault.json");
 let vaultQueue=Promise.resolve();
 const withVault=(task)=>{const run=vaultQueue.catch(()=>{}).then(task);vaultQueue=run.catch(()=>{});return run;};
@@ -168,7 +168,9 @@ return {chatId};});
   ipcMain.handle("task:plan-start",async(e,planId)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.start(planId);beginPlanExecution(p);return {id:p.id,status:p.status};});
   ipcMain.handle("task:plan-pause",async(e,planId)=>{trusted(e);const p=taskRegistry.pause(planId);return {id:p.id,status:p.status};});
   ipcMain.handle("task:plan-resume",async(e,planId)=>{trusted(e);if(!workspace)throw Error("No workspace");const p=taskRegistry.resume(planId);if(p.status==="running")beginPlanExecution(p);return {id:p.id,status:p.status};});
-  ipcMain.handle("task:plan-cancel",async(e,planId)=>{trusted(e);const p=taskRegistry.cancel(planId);return {id:p.id,status:p.status};});
+  // Cancel of an active operation (M08-A05): mark pending/running tasks
+  // cancelled AND abort the in-flight provider calls; obtained results stay.
+  ipcMain.handle("task:plan-cancel",async(e,planId)=>{trusted(e);const p=taskRegistry.cancel(planId);cancelPlanOperations(planId);return {id:p.id,status:p.status};});
   ipcMain.handle("task:plan-retry",async(e,planId,taskId)=>{trusted(e);const p=taskRegistry.retry(planId,taskId);return {id:p.id,progress:planProgress(p.tasks)};});
   // ---- Extended Task Agent IPC ----
   ipcMain.handle("task:plan-edit",async(e,planId,taskId,patch)=>{trusted(e);const p=taskRegistry.editTask(planId,taskId,patch);return {id:p.id,progress:planProgress(p.tasks)};});

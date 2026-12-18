@@ -465,4 +465,78 @@ class TaskPlanRegistry {
   }
 }
 
-module.exports = { TASK_AGENT_ROLES, PLAN_LEVELS, PLAN_STATUSES, newTask, blockedTasks, readyTasks, planProgress, validateOrder, GENERATION_MARKER, SUGGEST_SCOPES, buildSuggestPrompt, parseProposal, TaskPlanRegistry };
+// ---------------------------------------------------------------------------
+// Mission 08 (M08-A05): bounded parallel runner with precise pause/cancel
+// semantics. Moved out of main.cjs so the scheduling logic is unit-testable
+// with an injected workspace mock. The four concepts, defined exactly:
+//
+// - PLAN PAUSE: no new task starts while the plan is paused. Already
+//   in-flight operations are untouched.
+// - COOPERATIVE PAUSE of an active task: the chat tool exposes no pause
+//   point, so in-flight operations settle on their own and keep their
+//   results (they are never silently marked paused).
+// - NON-INTERRUPTIBLE OPERATION: an in-flight provider call. While any is
+//   active, the UI must show the plan as "paused" together with the count
+//   of still-active operations (TaskPanel/TaskMonitor indicators).
+// - CANCEL OF AN ACTIVE OPERATION: cancel() marks pending/running tasks
+//   cancelled and main.cjs aborts the in-flight provider calls through the
+//   chatStream handles; results already obtained are preserved.
+const MAX_PARALLEL_TASKS = 4;
+
+function taskPrompt(plan, task) {
+  return `Overall goal: ${plan.goal}\nYour task (${task.agent}): ${task.title}\n${task.objective ? "Objective: " + task.objective : ""}\n${task.expectedResult ? "Expected result: " + task.expectedResult : ""}\nAllowed tools: read,write,terminal\nComplete this task and answer with what you did.`;
+}
+
+async function runTask(plan, ws, task, registry, handles) {
+  const tasksSnapshot = plan.tasks;
+  const key = plan.id + ":" + task.id;
+  try {
+    let text;
+    if (typeof ws.chatStream === "function") {
+      // Streaming path: main.cjs keeps the handle so a plan cancellation can
+      // abort this operation (M08-A05 "cancel of an active operation").
+      text = "";
+      const handle = ws.chatStream({ prompt: taskPrompt(plan, task), providerId: "synthetic", modelId: "default", endpoint: "" }, (ev) => { if (ev && ev.type === "text") text = ev.text; });
+      if (handles) handles.set(key, handle);
+      try { await handle.result; } finally { if (handles) handles.delete(key); }
+    } else {
+      const result = await ws.chat({ prompt: taskPrompt(plan, task), providerId: "synthetic", modelId: "default", endpoint: "" });
+      text = result.text || "done";
+    }
+    if (tasksSnapshot !== plan.tasks) throw Error("Plan mutated");
+    const live = plan.tasks.find((x) => x.id === task.id);
+    if (!live || live.state !== "running") return; // cancelled meanwhile: the abort is expected
+    registry.markTask(plan.id, task.id, "succeeded", { result: text || "done" });
+  } catch (err) {
+    if (handles) handles.delete(key);
+    const live = plan.tasks.find((x) => x.id === task.id);
+    if (!live || live.state !== "running") return;
+    registry.markTask(plan.id, task.id, "failed", { error: String(err && err.message ? err.message : err) });
+  }
+}
+
+async function runPlan(plan, ws, registry, handles) {
+  const inFlight = new Map();
+  try {
+    while (true) {
+      if (plan.status === "running") {
+        for (const task of readyTasks(plan.tasks)) {
+          if (inFlight.size >= MAX_PARALLEL_TASKS) break;
+          if (plan.status !== "running") break; // a pause/cancel landed mid-scheduling
+          registry.markTaskStarted(plan.id, task.id);
+          inFlight.set(task.id, runTask(plan, ws, task, registry, handles).finally(() => { inFlight.delete(task.id); }));
+        }
+      }
+      if (inFlight.size === 0) break;
+      await Promise.race([...inFlight.values()]);
+    }
+    if (plan.status === "running") {
+      const settled = plan.tasks.every((t) => ["succeeded", "failed", "blocked", "cancelled"].includes(t.state));
+      registry.finish(plan.id, settled ? "done" : "paused");
+    }
+  } catch (err) {
+    registry.finish(plan.id, "failed", { error: String(err && err.message ? err.message : err) });
+  }
+}
+
+module.exports = { TASK_AGENT_ROLES, PLAN_LEVELS, PLAN_STATUSES, newTask, blockedTasks, readyTasks, planProgress, validateOrder, GENERATION_MARKER, SUGGEST_SCOPES, buildSuggestPrompt, parseProposal, MAX_PARALLEL_TASKS, taskPrompt, runTask, runPlan, TaskPlanRegistry };

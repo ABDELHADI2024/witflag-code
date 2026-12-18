@@ -41,8 +41,8 @@ async function shot(name) {
   try { await page.screenshot({ path: join(out, name + ".png"), timeout: 8000 }); } catch { /* evidence optional */ }
 }
 
-async function newSession() {
-  app = await launchDesktop({ userDataDir: profile, timeout: 30000 });
+async function newSession(env) {
+  app = await launchDesktop({ userDataDir: profile, timeout: 30000, env });
   page = await app.firstWindow({ timeout: 20000 });
   page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => pageErrors.push(String(e)));
@@ -308,6 +308,63 @@ try {
     // the executed results are untouched
     assert.deepEqual(await taskOrder(), ["Analyze the goal", "Execute the plan", "Validate the results"]);
     await shot("a04-refused-done");
+  });
+
+  // ------------------------------------------- M08-A05 effective pause/cancel
+  // Session 3 runs with a slowed synthetic provider (env-gated test
+  // instrumentation, abortable) so pause/cancel land mid-flight deterministically.
+  await closeDesktop(app);
+  app = undefined;
+  await newSession({ WITFLAG_SYNTHETIC_DELAY_MS: "800" });
+
+  await check("A05.0 pause surfaces active non-interruptible operations; resume completes", async () => {
+    await app.evaluate(({ dialog }, folder) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+      dialog.showMessageBox = async () => ({ response: 1 });
+    }, fixture);
+    await page.getByRole("button", { name: "Open workspace", exact: true }).click();
+    await page.locator("aside").getByRole("button", { name: "sample.txt", exact: true }).waitFor();
+    await nav("Tasks").click();
+    await taskView().getByLabel("Plan goal", { exact: true }).fill("E2E pause plan");
+    await taskView().getByRole("button", { name: "New plan", exact: true }).click();
+    for (const title of ["p1", "p2", "p3", "p4"]) {
+      await taskView().getByLabel("Task title", { exact: true }).fill(title);
+      await taskView().getByRole("button", { name: "Add task", exact: true }).click();
+    }
+    await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
+    await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
+    await taskView().getByRole("button", { name: "Start", exact: true }).click();
+    await taskView().getByRole("button", { name: "Pause", exact: true }).click();
+    const note = taskView().locator(".tasks-active-note");
+    await note.waitFor({ timeout: 3000 });
+    const pausedText = await note.innerText();
+    assert.ok(/still active/.test(pausedText), "pause must surface active operations, got: " + pausedText);
+    await shot("a05-paused-active");
+    // in-flight operations settle on their own (no cooperative pause point);
+    // the indicator must then say so, and the plan must stay paused.
+    await page.waitForTimeout(1600);
+    const settledText = await note.innerText();
+    assert.ok(/settled/.test(settledText), "expected the settled indicator, got: " + settledText);
+    await taskView().getByRole("button", { name: "Resume", exact: true }).click();
+    await taskView().locator(".tasks-progress span", { hasText: "4/4" }).waitFor({ timeout: 10000 });
+    await taskView().locator(".tasks-sub", { hasText: "done" }).waitFor({ timeout: 5000 });
+    await shot("a05-resumed-done");
+  });
+
+  await check("A05.1 cancel aborts in-flight operations without crashing", async () => {
+    await taskView().getByLabel("Plan goal", { exact: true }).fill("E2E cancel-live plan");
+    await taskView().getByRole("button", { name: "New plan", exact: true }).click();
+    for (const title of ["c1", "c2", "c3"]) {
+      await taskView().getByLabel("Task title", { exact: true }).fill(title);
+      await taskView().getByRole("button", { name: "Add task", exact: true }).click();
+    }
+    await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
+    await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
+    await taskView().getByRole("button", { name: "Start", exact: true }).click();
+    await taskView().getByRole("button", { name: "Cancel", exact: true }).click({ timeout: 2000 });
+    await taskView().locator(".tasks-sub", { hasText: "cancelled" }).waitFor({ timeout: 5000 });
+    assert.equal(await taskView().locator(".task-item.task-cancelled").count(), 3);
+    await shot("a05-cancelled-live");
   });
 
   await check("FINAL no unhandled JavaScript exceptions", async () => {

@@ -237,7 +237,103 @@ test("A03: validateOrder accepts a valid topological order", () => {
 });
 
 // ------------------------------------------------ Mission 08 (M08-A04) -----
-const { buildSuggestPrompt, parseProposal, GENERATION_MARKER } = await import(pathToFileURL(join(desktopDir, "task-store.cjs")).href);
+const { buildSuggestPrompt, parseProposal, GENERATION_MARKER, runPlan, MAX_PARALLEL_TASKS } = await import(pathToFileURL(join(desktopDir, "task-store.cjs")).href);
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Mock workspace: streaming chat with per-task latency (keyed by title),
+// cancellable handles and a peak-concurrency counter.
+function mockWs(delays) {
+  const state = { started: 0, cancelled: 0, live: 0, peak: 0 };
+  const ws = {
+    chatStream(input, emit) {
+      state.started++;
+      state.live++;
+      state.peak = Math.max(state.peak, state.live);
+      const m = input.prompt.match(/Your task \(\w+\): ([^\n]+)/);
+      const title = m ? m[1] : "";
+      const delay = delays[title] ?? delays.__default ?? 20;
+      let cancelled = false;
+      const handle = {
+        cancel: () => { cancelled = true; state.cancelled++; },
+        result: new Promise((resolve, reject) => {
+          setTimeout(() => {
+            state.live--;
+            if (cancelled) reject(new Error("aborted"));
+            else { emit({ type: "text", text: "ok:" + title }); resolve(); }
+          }, delay);
+        }),
+      };
+      return handle;
+    },
+  };
+  return { ws, state };
+}
+
+function tasksOf(n) {
+  return Array.from({ length: n }, (_, i) => ({ id: "t" + (i + 1), title: "task-" + (i + 1) }));
+}
+
+test("A05: pause stops scheduling new tasks; in-flight operations settle and keep results", async () => {
+  const { reg, planId } = draft("p24", tasksOf(6));
+  const { ws, state } = mockWs({ __default: 40 });
+  reg.confirm(planId);
+  reg.start(planId);
+  const handles = new Map();
+  const running = runPlan(reg.get(planId), ws, reg, handles);
+  await sleep(10); // the first bounded batch is in flight
+  assert.ok(state.started <= MAX_PARALLEL_TASKS, "more than the cap started: " + state.started);
+  reg.pause(planId);
+  await sleep(80); // in-flight operations settle
+  await running;
+  const plan = reg.get(planId);
+  assert.equal(plan.status, "paused");
+  const settled = plan.tasks.filter((t) => t.state === "succeeded");
+  assert.ok(settled.length >= 1 && settled.length <= MAX_PARALLEL_TASKS, "unexpected settled count: " + settled.length);
+  assert.ok(plan.tasks.some((t) => t.state === "pending"), "unscheduled tasks must stay pending while paused");
+  assert.ok(settled.every((t) => typeof t.result === "string" && t.result.startsWith("ok:")), "settled results lost");
+  // resume re-enters the runner (main.cjs beginPlanExecution parity)
+  reg.resume(planId);
+  await runPlan(reg.get(planId), ws, reg, handles);
+  const final = reg.get(planId);
+  assert.equal(final.status, "done");
+  assert.equal(final.tasks.filter((t) => t.state === "succeeded").length, 6);
+  assert.equal(state.started, 6);
+});
+
+test("A05: cancel aborts in-flight operations; obtained results are preserved", async () => {
+  const { reg, planId } = draft("p25", tasksOf(3));
+  const { ws, state } = mockWs({ "task-1": 5, "task-2": 200, "task-3": 200 });
+  reg.confirm(planId);
+  reg.start(planId);
+  const handles = new Map();
+  const running = runPlan(reg.get(planId), ws, reg, handles);
+  await sleep(20); // task-1 settled (5ms); task-2/3 in flight (200ms)
+  assert.equal(reg.get(planId).tasks.find((t) => t.id === "t1").state, "succeeded");
+  reg.cancel(planId); // marks pending/running tasks cancelled
+  for (const h of handles.values()) h.cancel(); // main.cjs cancelPlanOperations parity
+  await running;
+  const plan = reg.get(planId);
+  const t1 = plan.tasks.find((t) => t.id === "t1");
+  assert.equal(t1.state, "succeeded", "a settled task was reverted by cancel");
+  assert.equal(t1.result, "ok:task-1", "a settled result was lost");
+  assert.equal(plan.tasks.find((t) => t.id === "t2").state, "cancelled");
+  assert.equal(plan.tasks.find((t) => t.id === "t3").state, "cancelled");
+  assert.ok(state.cancelled >= 2, "in-flight operations were not aborted: " + state.cancelled);
+  assert.equal(plan.status, "cancelled");
+});
+
+test("A05: the runner bounds concurrency and still runs independent tasks in parallel", async () => {
+  const { reg, planId } = draft("p26", tasksOf(6));
+  const { ws, state } = mockWs({ __default: 30 });
+  reg.confirm(planId);
+  reg.start(planId);
+  await runPlan(reg.get(planId), ws, reg, new Map());
+  assert.equal(state.started, 6);
+  assert.equal(reg.get(planId).status, "done");
+  assert.ok(state.peak <= MAX_PARALLEL_TASKS, "concurrency exceeded the cap: " + state.peak);
+  assert.ok(state.peak >= 2, "independent tasks did not run in parallel (peak " + state.peak + ")");
+});
 
 test("A04: buildSuggestPrompt carries the marker and scope contract", () => {
   const { reg, planId } = draft("p17", [

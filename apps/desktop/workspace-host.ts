@@ -111,6 +111,14 @@ export async function createWorkspace(root:string,approveSave:(proposal:EditProp
   // offline; real providers go through the same validated pipeline. Task
   // execution and chat prompts carry no marker and are unaffected. No
   // network, no key, deterministic response.
+  // Mission 08 (M08-A05): test instrumentation — an env-gated delay makes
+  // synthetic responses slow enough to exercise pause/cancel mid-flight in
+  // tests. The delay honours the abort signal, so it behaves like a
+  // cancellable streaming response. Production runs leave it unset (0).
+  const delayMs=Number(process.env.WITFLAG_SYNTHETIC_DELAY_MS||0);
+  if(delayMs>0&&Number.isFinite(delayMs)){
+   await new Promise((resolve,reject)=>{const timer=setTimeout(resolve,delayMs);request.signal.addEventListener("abort",()=>{clearTimeout(timer);reject(request.signal.reason??new Error("Synthetic response aborted"))},{once:true});});
+  }
   const prompt=request.messages.map(m=>m.content).join("\n");
   if(prompt.includes("WITFLAG TASK PLAN GENERATION")){
    const scope=(prompt.match(/SCOPE: (\w+)/)?.[1]??"FULL").toUpperCase();
