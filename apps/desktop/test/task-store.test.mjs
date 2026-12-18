@@ -503,3 +503,33 @@ test("M08 A06: failed task blocks descendants and retry executes the entire chai
   assert.equal(plan.status, "done");
   assert.equal(plan.tasks[0].error, null);
 });
+
+
+test("M08 A05: deterministic pause drains active batch without starting queued work", async () => {
+  const { reg, planId } = draft("pause-gated", tasksOf(6));
+  const releases = [];
+  let started = 0;
+  const ws = { chat() {
+    started++;
+    return new Promise(resolve => releases.push(() => resolve({ text: "completed" })));
+  }};
+  reg.confirm(planId);
+  reg.start(planId);
+  const plan = reg.get(planId);
+  const first = runPlan(plan, ws, reg, new Map());
+  assert.equal(started, MAX_PARALLEL_TASKS);
+  reg.pause(planId);
+  releases.splice(0).forEach(release => release());
+  await first;
+  assert.equal(plan.status, "paused");
+  assert.equal(started, MAX_PARALLEL_TASKS);
+  assert.equal(plan.tasks.filter(t => t.state === "succeeded").length, MAX_PARALLEL_TASKS);
+  assert.equal(plan.tasks.filter(t => t.state === "pending").length, 6 - MAX_PARALLEL_TASKS);
+  reg.resume(planId);
+  const second = runPlan(plan, ws, reg, new Map());
+  assert.equal(started, 6);
+  releases.splice(0).forEach(release => release());
+  await second;
+  assert.equal(plan.status, "done");
+  assert.ok(plan.tasks.every(t => t.state === "succeeded" && t.result === "completed"));
+});
