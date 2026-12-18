@@ -187,7 +187,7 @@ try {
           return { ...ws, chat(input) {
             if (input.providerId === "openai" && input.prompt?.includes("WITFLAG TASK PLAN GENERATION")) {
               control.suggestionRoutes.push({ providerId: input.providerId, modelId: input.modelId, endpoint: input.endpoint });
-              const scope = input.prompt.match(/SCOPE: (\\w+)/)?.[1] ?? "FULL";
+              const scope = input.prompt.split("\n").find(line => line.startsWith("SCOPE: "))?.slice("SCOPE: ".length) ?? "FULL";
               const pool = [
                 { id: "t1", title: "Analyze the goal", agent: "planner" },
                 { id: "t2", title: "Execute the plan", agent: "executor", dependencies: ["t1"] },
