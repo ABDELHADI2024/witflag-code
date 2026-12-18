@@ -168,6 +168,39 @@ try {
 
   // ------------------------------------------------- M08-A03 task reordering
   await check("A03.0 plan with dependencies restored from the store", async () => {
+    // Test-process-only seam: record the route used by Task Agent proposal
+    // generation while returning a deterministic proposal instead of making a
+    // network request. No provider key is stored or sent.
+    await app.evaluate(() => {
+      const Module = process.getBuiltinModule("node:module");
+      const path = process.getBuiltinModule("node:path");
+      const filename = path.join(process.cwd(), "workspace-host.cjs");
+      const originalLoad = Module._load;
+      const control = { suggestionRoutes: [] };
+      globalThis.__e2eTaskControl = control;
+      Module._load = function(request, parent, isMain) {
+        const loaded = originalLoad.apply(this, arguments);
+        if (request !== "./workspace-host.cjs" || Module._resolveFilename(request, parent) !== filename) return loaded;
+        return { ...loaded, createWorkspace: async (...args) => {
+          const ws = await loaded.createWorkspace(...args);
+          const originalChat = ws.chat.bind(ws);
+          return { ...ws, chat(input) {
+            if (input.providerId === "openai" && input.prompt?.includes("WITFLAG TASK PLAN GENERATION")) {
+              control.suggestionRoutes.push({ providerId: input.providerId, modelId: input.modelId, endpoint: input.endpoint });
+              const scope = input.prompt.match(/SCOPE: (\\w+)/)?.[1] ?? "FULL";
+              const pool = [
+                { id: "t1", title: "Analyze the goal", agent: "planner" },
+                { id: "t2", title: "Execute the plan", agent: "executor", dependencies: ["t1"] },
+                { id: "t3", title: "Validate the results", agent: "reviewer" },
+              ];
+              const tasks = scope === "TASK" ? [pool[0]] : scope === "RANGE" ? pool.slice(0, 1) : pool;
+              return Promise.resolve({ text: JSON.stringify({ tasks }) });
+            }
+            return originalChat(input);
+          }};
+        }};
+      };
+    });
     // Plan creation requires an open workspace (main-process guard).
     await app.evaluate(({ dialog }, folder) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
@@ -252,6 +285,9 @@ try {
 
   // ------------------------------------------- M08-A04 regeneration + preview
   await check("A04.0 single-task regeneration: preview then apply", async () => {
+    await page.getByLabel("Provider", { exact: true }).selectOption("openai");
+    await page.getByLabel("Model", { exact: true }).fill("e2e-plan-model");
+    await page.getByLabel("Endpoint", { exact: true }).fill("https://api.openai.com/v1/chat/completions");
     await taskView().getByLabel("Plan goal", { exact: true }).fill("E2E regen plan");
     await taskView().getByRole("button", { name: "New plan", exact: true }).click();
     for (const title of ["alpha", "beta", "gamma"]) {
@@ -262,6 +298,9 @@ try {
     const preview = page.locator('section[aria-label="Regeneration proposal"]');
     await preview.waitFor();
     await preview.getByText("Analyze the goal").first().waitFor();
+    assert.deepEqual(await app.evaluate(() => globalThis.__e2eTaskControl.suggestionRoutes.at(-1)), {
+      providerId: "openai", modelId: "e2e-plan-model", endpoint: "https://api.openai.com/v1/chat/completions",
+    }, "Task Agent must use the selected provider route for plan proposals");
     assert.equal(await preview.locator("li").count(), 1, "task scope must propose exactly one task");
     await preview.getByRole("button", { name: "Apply proposal", exact: true }).click();
     await page.locator(".notification", { hasText: "Proposal applied" }).first().waitFor({ timeout: 5000 });
