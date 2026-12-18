@@ -81,14 +81,57 @@ export type TaskEventData =
   | { type: "plan-paused"; planId: string; progress?: TaskProgress }
   | { type: "plan-resumed"; planId: string; progress?: TaskProgress }
   | { type: "plan-cancelled"; planId: string; progress?: TaskProgress }
-  | { type: "plan-regenerated"; planId: string; progress?: TaskProgress }
   | { type: "plan-failed"; planId: string; progress?: TaskProgress; error?: string }
   | { type: "task-started"; planId: string; taskId: string; state?: TaskState; error?: string | null; result?: string | null; progress?: TaskProgress }
   | { type: "task-updated"; planId: string; taskId: string; state?: TaskState; error?: string | null; result?: string | null; progress?: TaskProgress }
   | { type: "task-retried"; planId: string; taskId: string; state?: TaskState; error?: string | null; result?: string | null; progress?: TaskProgress }
   | { type: "task-edited"; planId: string; taskId: string; progress?: TaskProgress }
   | { type: "task-deleted"; planId: string; taskId: string; progress?: TaskProgress }
-  | { type: "task-reordered"; planId: string; progress?: TaskProgress };
+  | { type: "task-reordered"; planId: string; progress?: TaskProgress }
+  | { type: "plan-regenerated"; planId: string; progress?: TaskProgress; preserved?: number; applied?: number; unchanged?: number };
+
+// Mission 08 (M08-A04): provider-driven regeneration with preview.
+export type SuggestScope = "task" | "range" | "full";
+
+export interface ProposalTask {
+  id?: string;
+  title: string;
+  agent?: string;
+  objective?: string;
+  expectedResult?: string;
+  microTasks?: string[];
+  files?: string[];
+  tools?: string[];
+  risks?: string[];
+  validation?: string[];
+  dependencies?: string[];
+}
+
+export interface TaskSuggestInput {
+  planId: string;
+  scope: SuggestScope;
+  taskId?: string;
+  fromIndex?: number;
+  toIndex?: number;
+}
+
+export interface TaskSuggestResult {
+  scope: SuggestScope;
+  taskId?: string;
+  fromIndex?: number;
+  toIndex?: number;
+  goal: string;
+  level: string;
+  tasks: ProposalTask[];
+}
+
+export interface TaskProposalApplyResult {
+  id: string;
+  status: string;
+  preserved: number;
+  applied: number;
+  unchanged: number;
+}
 
 // ---------------------------------------------------------------------------
 // Agent Manager (Lot 08/09/10/11/12)
@@ -277,6 +320,10 @@ export interface WitflagApi {
   taskPlanReorder(planId: string, fromIndex: number, toIndex: number): Promise<{ id: string; progress: TaskProgress }>;
   taskPlanRegenerate(planId: string, tasks: { id?: string; title: string; agent?: string; dependencies?: string[] }[]): Promise<{ id: string; progress: TaskProgress }>;
   taskPlanSave(planId: string): Promise<unknown>;
+  // Mission 08 (M08-A04): regeneration with preview (the proposal is returned
+  // first, applied only after explicit user confirmation).
+  taskPlanSuggest(input: TaskSuggestInput): Promise<TaskSuggestResult>;
+  taskPlanApplyProposal(input: TaskSuggestInput & { tasks: ProposalTask[] }): Promise<TaskProposalApplyResult>;
   onTaskEvent(cb: (data: TaskEventData) => void): () => void;
   taskPlansSubscribe(): void;
   // Agent Manager (Lot 08/09/10/11/12)

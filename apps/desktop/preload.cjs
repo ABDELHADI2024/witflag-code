@@ -68,6 +68,9 @@ contextBridge.exposeInMainWorld("witflag",Object.freeze({
   taskPlanReorder:(planId,fromIndex,toIndex)=>ipcRenderer.invoke("task:plan-reorder",planId,fromIndex,toIndex),
   taskPlanRegenerate:(planId,tasks)=>ipcRenderer.invoke("task:plan-regenerate",planId,tasks),
   taskPlanSave:planId=>ipcRenderer.invoke("task:plan-save",planId),
+  // Mission 08 (M08-A04): regeneration with preview.
+  taskPlanSuggest:input=>ipcRenderer.invoke("task:plan-suggest",input),
+  taskPlanApplyProposal:input=>ipcRenderer.invoke("task:plan-apply-proposal",input),
   onTaskEvent:cb=>onEvent("task:event",cb),
   taskPlansSubscribe:()=>ipcRenderer.send("task:subscribe"),
   // Agent Manager (Lot 08/09/10/11/12)

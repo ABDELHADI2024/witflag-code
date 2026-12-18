@@ -29,13 +29,14 @@ export function desktopDir() {
  * profile is recommended so tests never touch the developer's real profile).
  * Returns the Playwright ElectronApplication; close it with closeDesktop().
  */
-export function launchDesktop({ userDataDir, timeout = 30000, extraArgs = [] } = {}) {
+export function launchDesktop({ userDataDir, timeout = 30000, extraArgs = [], env } = {}) {
   const desktop = desktopDir();
   if (!userDataDir) throw Error("launchDesktop requires an isolated userDataDir");
   return electron.launch({
     args: [...extraArgs, `--user-data-dir=${userDataDir}`, desktop],
     cwd: desktop,
     timeout,
+    ...(env ? { env: { ...process.env, ...env } } : {}),
   });
 }
 

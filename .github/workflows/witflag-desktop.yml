@@ -65,10 +65,20 @@ jobs:
       - run: node apps/desktop/tests/mission07-e2e.mjs
         env:
           WITFLAG_EVIDENCE_DIR: ${{ runner.temp }}\witflag-e2e-evidence
+      - run: node apps/desktop/tests/mission08-e2e.mjs
+        env:
+          WITFLAG_EVIDENCE_DIR: ${{ runner.temp }}\witflag-mission08-e2e-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: desktop-e2e-evidence
           path: ${{ runner.temp }}\witflag-e2e-evidence
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-mission08-e2e-evidence
+          path: ${{ runner.temp }}\witflag-mission08-e2e-evidence
           if-no-files-found: ignore
           retention-days: 7

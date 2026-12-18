@@ -1,4 +1,4 @@
-﻿// Mission 07 â€” Desktop functional E2E (M07-E04).
+﻿// Mission 07 — Desktop functional E2E (M07-E04).
 // Launches the real Electron app through the shared helper and walks the
 // mandatory scenarios with evidence (screenshots + results.json).
 //
@@ -61,7 +61,7 @@ async function newSession() {
   page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => pageErrors.push(String(e)));
   page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
-  // window.confirm â†’ accept. Electron can emit duplicate dialog events; the
+  // window.confirm → accept. Electron can emit duplicate dialog events; the
   // second accept() then rejects with "No dialog is showing", which must never
   // crash the harness (M07-E03: real failures only).
   page.on("dialog", async (dialog) => {
@@ -124,6 +124,39 @@ try {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
       dialog.showMessageBox = async () => ({ response: 1 });
     }, fixture);
+    // Test-process-only provider seam: wrap the workspace factory before opening.
+    // No production IPC, environment flag or renderer-controlled test switch.
+    await app.evaluate(() => {
+      const Module = process.getBuiltinModule("node:module");
+      const filename = process.getBuiltinModule("node:path").join(process.cwd(), "workspace-host.cjs");
+      const originalLoad = Module._load;
+      const control = { pending: [], started: 0, failed: false };
+      globalThis.__e2eTaskControl = control;
+      Module._load = function(request, parent, isMain) {
+        const loaded = originalLoad.apply(this, arguments);
+        if (request !== "./workspace-host.cjs" || Module._resolveFilename(request, parent) !== filename) return loaded;
+        return { ...loaded, createWorkspace: async (...args) => {
+          const ws = await loaded.createWorkspace(...args);
+          const original = ws.chatStream.bind(ws);
+          return { ...ws, chatStream(input, emit) {
+            const prompt = input.prompt || "";
+            if (!prompt.startsWith("Overall goal: E2E pause goal\n") && !prompt.startsWith("Overall goal: E2E retry goal\n")) return original(input, emit);
+            control.started++;
+            let resolve, reject;
+            const result = new Promise((yes, no) => { resolve = yes; reject = no; });
+            if (prompt.startsWith("Overall goal: E2E retry goal\n") && !control.failed) {
+              control.failed = true;
+              reject(new Error("E2E controlled failure"));
+            } else if (prompt.startsWith("Overall goal: E2E pause goal\n")) {
+              control.pending.push(() => { emit({type:"text",text:"controlled success"}); resolve(); });
+            } else {
+              emit({type:"text",text:"controlled recovery"}); resolve();
+            }
+            return { result, cancel: () => reject(new Error("cancelled")) };
+          }};
+        }};
+      };
+    });
     await page.getByRole("button", { name: "Open workspace", exact: true }).click();
     await page.locator("aside").getByRole("button", { name: "sample.txt", exact: true }).waitFor();
   });
@@ -265,32 +298,64 @@ try {
     await shot("e16-parallel");
   });
 
-  await check("E17 pause and resume (best effort on a live plan)", async () => {
+  await check("E17 pause and resume with controlled provider", async () => {
     await createPlan("E2E pause goal", "thinking");
     for (const title of ["pause a", "pause b", "pause c", "pause d", "pause e", "pause f"]) await addTask(title, "executor");
     await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
     await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
     await taskView().getByRole("button", { name: "Start", exact: true }).click();
-    let paused = false;
-    try {
-      // The synthetic provider settles tasks in milliseconds; catch the plan
-      // while it is still running. If the run finishes first, report honestly.
-      await taskView().getByRole("button", { name: "Pause", exact: true }).click({ timeout: 1500 });
-      await taskView().locator(".tasks-sub", { hasText: "paused" }).waitFor({ timeout: 2000 });
-      paused = true;
-      await shot("e17-paused");
-      await taskView().getByRole("button", { name: "Resume", exact: true }).click();
-      await taskView().locator(".tasks-progress span", { hasText: "6/6" }).waitFor({ timeout: 20000 });
-    } catch {
-      return { status: "NOT TESTED", reason:
-        "synthetic provider settles the plan faster than the UI can pause it; the pause/resume state machine is covered by task-store.test.mjs" };
-    }
-    if (!paused) throw Error("pause not observed");
+
+    // Wait until the controlled provider has multiple in-flight tasks. Do not
+    // infer concurrency from rendered row visibility; the provider gate is the
+    // deterministic signal and the task-store suite checks the four-task cap.
+    const startedBeforePause = await app.evaluate(async () => {
+      const deadline = Date.now() + 10000;
+      while (globalThis.__e2eTaskControl.started < 2 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return globalThis.__e2eTaskControl.started;
+    });
+    assert.ok(startedBeforePause >= 2, "fewer than two controlled tasks started: " + startedBeforePause);
+    assert.ok(startedBeforePause <= 4, "runner exceeded the four-task concurrency cap: " + startedBeforePause);
+
+    await taskView().getByRole("button", { name: "Pause", exact: true }).click();
+    await taskView().locator(".tasks-sub", { hasText: "paused" }).waitFor();
+    await app.evaluate(() => globalThis.__e2eTaskControl.pending.splice(0).forEach(release => release()));
+    await taskView().locator(".tasks-progress span", { hasText: `${startedBeforePause}/6` }).waitFor();
+    assert.equal(await taskView().locator(".task-item.task-pending").count(), 6 - startedBeforePause);
+    await page.waitForTimeout(250);
+    assert.equal(await app.evaluate(() => globalThis.__e2eTaskControl.started), startedBeforePause,
+      "new work started while the plan was paused");
+    await shot("e17-paused");
+
+    await taskView().getByRole("button", { name: "Resume", exact: true }).click();
+    const startedAfterResume = await app.evaluate(async () => {
+      const deadline = Date.now() + 10000;
+      while (globalThis.__e2eTaskControl.started < 6 && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      return globalThis.__e2eTaskControl.started;
+    });
+    assert.equal(startedAfterResume, 6, "resume did not schedule all remaining tasks");
+    await app.evaluate(() => globalThis.__e2eTaskControl.pending.splice(0).forEach(release => release()));
+    await taskView().locator(".tasks-progress span", { hasText: "6/6" }).waitFor();
+    await taskView().locator(".tasks-sub", { hasText: "done" }).waitFor();
   });
 
-  await check("E18 retry after error", async () => {
-    return { status: "NOT TESTED", reason:
-      "the synthetic provider cannot fail a task and no failure-injection path exists through the UI; retry semantics (unblocking dependents, state validation) are covered by task-store.test.mjs" };
+  await check("E18 retry after controlled error", async () => {
+    await createPlan("E2E retry goal", "basic");
+    await addTask("retry me", "executor");
+    await taskView().getByRole("button", { name: "Confirm", exact: true }).click();
+    await taskView().locator(".tasks-sub", { hasText: "confirmed" }).waitFor();
+    await taskView().getByRole("button", { name: "Start", exact: true }).click();
+    const failed = taskView().locator(".task-item.task-failed");
+    await failed.waitFor();
+    await taskView().locator(".tasks-sub", { hasText: "done" }).waitFor();
+    await shot("e18-failed");
+    await failed.getByRole("button", { name: "Retry", exact: true }).click();
+    await taskView().locator(".tasks-progress span", { hasText: "1/1" }).waitFor();
+    await taskView().locator(".task-item.task-succeeded").waitFor();
+    await shot("e18-recovered");
   });
 
   await check("E19 cancellation", async () => {
@@ -353,8 +418,38 @@ try {
   });
 
   await check("E23 panel resizing", async () => {
-    return { status: "NOT IMPLEMENTED", reason:
-      "no panel resize UI exists in the current build (fixed-width tasks aside, fixed-height bottom panels); the PanelResizer component is a target-structure item, not a regression" };
+    const dock = page.getByLabel("Task Agent dock", { exact: true });
+    const handle = dock.getByRole("separator", { name: "Resize the tasks panel" });
+    await handle.waitFor();
+    const width = async () => Number(await handle.getAttribute("aria-valuenow"));
+    const initial = await width();
+    const bounds = await handle.boundingBox();
+    assert.ok(bounds, "resize handle has no bounds");
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width / 2 - 40, bounds.y + bounds.height / 2, { steps: 8 });
+    await page.mouse.up();
+    assert.ok(await width() > initial, "mouse drag did not widen dock");
+    const widened = await width();
+    await handle.focus();
+    await handle.press("ArrowRight");
+    assert.ok(await width() < widened, "keyboard did not shrink dock");
+    await handle.press("Home");
+    assert.equal(await width(), Number(await handle.getAttribute("aria-valuemin")));
+    await handle.press("End");
+    assert.equal(await width(), Number(await handle.getAttribute("aria-valuemax")));
+    await handle.dblclick();
+    assert.equal(await width(), Math.min(300, Number(await handle.getAttribute("aria-valuemax"))));
+    await dock.getByRole("button", { name: "Hide tasks panel" }).click();
+    assert.equal(await handle.count(), 0);
+    await dock.getByRole("button", { name: "Show tasks panel" }).click();
+    await handle.waitFor();
+    await handle.press("ArrowLeft");
+    const savedWidth = await width();
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("witflag.desktop.tasks-panel")));
+    assert.equal(stored.width, savedWidth, "dock width was not persisted");
+    assert.equal(stored.collapsed, false);
+    await shot("e23-resize");
   });
 
   await check("E24 unauthorized operations are refused", async () => {
@@ -439,7 +534,7 @@ try {
     limitations: [
       "synthetic provider only (no live network providers)",
       "native dialogs substituted for workspace selection",
-      "E17 pause is best effort on a live plan",
+      "E17/E18 use a controlled provider seam in the Electron test process only",
     ],
   }, null, 2));
   console.log("E2E results written to", join(out, "results.json"));

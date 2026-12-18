@@ -90,3 +90,30 @@ kbd{background:#20232b;border:1px solid #404653;border-radius:4px;padding:2px 6p
 .task-title{font-weight:600}
 .custom-agents-panel .agent-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #334155}
 .custom-agents-panel .agent-row:last-child{border-bottom:none}
+/* Mission 08 (M08-A02): resizable Task panel dock. The dock is a flex-row
+   child of section.body between the conversation and the assistant panel:
+   [toggle][resizer][panel]. Collapsing hides the panel (kept mounted, off-
+   flow, so its scroll position survives) without touching the runner. */
+.tasks-dock{display:flex;flex-shrink:0;position:relative;overflow:hidden;border-left:1px solid #343844;background:#191c23;min-width:0}
+.tasks-dock-toggle{width:28px;flex-shrink:0;background:#20232b;border:none;border-right:1px solid #343844;color:#94a3b8;cursor:pointer;font-size:13px;padding:0;border-radius:0}
+.tasks-dock-toggle:hover{color:#e7e9ee;background:#292e38}
+.panel-resizer{width:5px;flex-shrink:0;cursor:col-resize;background:#343844;touch-action:none}
+.panel-resizer:hover,.panel-resizer:focus-visible{background:#55b9ad;outline:none}
+.tasks-dock .tasks-panel{width:auto;flex:1;min-width:0;border-left:none}
+.tasks-dock.collapsed .tasks-panel{position:absolute;top:0;left:28px;height:100%;width:300px;visibility:hidden;pointer-events:none}
+/* Mission 08 (M08-A03): task reordering (move buttons + drag and drop) */
+.task-move-btns{display:inline-flex;gap:2px;margin-left:auto}
+.task-move-btn{font-size:11px;padding:1px 6px;line-height:1.4}
+.task-item.dragging{opacity:.45}
+.task-item.drag-over{border-top:2px solid #55b9ad}
+/* Mission 08 (M08-A05): pause indicators (non-interruptible operations) */
+.tasks-active-note{font-size:11px;color:#fbbf24;margin:4px 0 0 0;padding:4px 8px;border-left:2px solid #fbbf24;background:#20232b}
+/* Mission 08 (M08-A04): regeneration with preview */
+.regen-controls{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.regen-controls select{background:#20232b;color:inherit;border:1px solid #404653;border-radius:4px;padding:4px}
+.regen-controls button{font-size:11px;padding:4px 8px}
+.proposal-preview{border:1px solid #55b9ad;border-radius:6px;padding:12px;margin-top:12px;background:#20232b}
+.proposal-preview h3{margin:0 0 8px 0;font-size:13px;color:#55b9ad}
+.proposal-preview ul{margin:0 0 8px 0;padding-left:18px}
+.proposal-preview li{margin:4px 0;font-size:12px}
+.proposal-preview small[role="alert"]{color:#f87171;display:block;margin-bottom:8px}

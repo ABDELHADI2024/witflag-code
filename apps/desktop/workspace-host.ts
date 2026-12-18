@@ -103,7 +103,43 @@ export async function createWorkspace(root:string,approveSave:(proposal:EditProp
  const continuityStore=new ContinuityStore(path.join(dataDir,"continuity.sqlite"));
  const missionStore=new MissionStore(path.join(dataDir,"missions.sqlite"));
  const providerRegistry=new Registry();
- providerRegistry.register({id:"synthetic",async *stream(){yield {type:"text",text:"Synthetic assistant reply: no real provider, API key or network request was used."};yield {type:"done"}}},[{providerId:"synthetic",modelId:"fixture",capabilities:["text","stream","tools","vision"]}]);
+ providerRegistry.register({id:"synthetic",async *stream(request){
+  // Mission 08 (M08-A04): the fixture provider simulates a well-behaved
+  // structured provider for plan GENERATION prompts only (the prompt carries
+  // the WITFLAG TASK PLAN GENERATION marker). This makes the whole
+  // generate -> parse -> validate -> preview -> apply pipeline testable
+  // offline; real providers go through the same validated pipeline. Task
+  // execution and chat prompts carry no marker and are unaffected. No
+  // network, no key, deterministic response.
+  // Mission 08 (M08-A05): test instrumentation — an env-gated delay makes
+  // synthetic responses slow enough to exercise pause/cancel mid-flight in
+  // tests. The delay honours the abort signal, so it behaves like a
+  // cancellable streaming response. Production runs leave it unset (0).
+  const delayMs=Number(process.env.WITFLAG_SYNTHETIC_DELAY_MS||0);
+  if(delayMs>0&&Number.isFinite(delayMs)){
+   await new Promise((resolve,reject)=>{const timer=setTimeout(resolve,delayMs);request.signal.addEventListener("abort",()=>{clearTimeout(timer);reject(request.signal.reason??new Error("Synthetic response aborted"))},{once:true});});
+  }
+  const prompt=request.messages.map(m=>m.content).join("\n");
+  if(prompt.includes("WITFLAG TASK PLAN GENERATION")){
+   const scope=(prompt.match(/SCOPE: (\w+)/)?.[1]??"FULL").toUpperCase();
+   const one={id:"t1",title:"Analyze the goal",agent:"planner",objective:"Break the goal down into verifiable steps",expectedResult:"A validated task list"};
+   const two={id:"t2",title:"Execute the plan",agent:"executor",objective:"Carry out each task in order",expectedResult:"Tasks completed with evidence",dependencies:["t1"]};
+   const three={id:"t3",title:"Validate the results",agent:"reviewer",objective:"Check every expected result",expectedResult:"A validation report"};
+   const pool=[one,two,three];
+   let tasks;
+   if(scope==="TASK")tasks=[one];
+   else if(scope==="RANGE"){
+    // the prompt lists the positions to regenerate; propose that many tasks
+    const m=prompt.match(/positions (\d+)\.\.(\d+)/);
+    const count=m?Math.max(1,Math.min(3,Number(m[2])-Number(m[1])+1)):2;
+    tasks=pool.slice(0,count);
+   }
+   else tasks=pool;
+   yield {type:"text",text:JSON.stringify({tasks})};
+   yield {type:"done"};
+   return;
+  }
+  yield {type:"text",text:"Synthetic assistant reply: no real provider, API key or network request was used."};yield {type:"done"}}},[{providerId:"synthetic",modelId:"fixture",capabilities:["text","stream","tools","vision"]}]);
  const compatibleCatalog=new Map<string,{endpoint:string;modelIds:Set<string>}>();
  const compatibleChat=(input:{providerId:string;modelId:string;endpoint:string;pricing?:ModelPricing})=>{
   if(typeof input.providerId!=="string"||!/^[a-z][a-z0-9-]{0,63}$/.test(input.providerId)||typeof input.modelId!=="string"||!input.modelId.trim()||input.modelId.length>128)throw Error("Invalid provider route");
