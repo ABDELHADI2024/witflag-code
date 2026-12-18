@@ -36,7 +36,9 @@ export interface TaskPlanModel {
   taskApplyProposal: (proposal: TaskSuggestResult) => Promise<void>;
 }
 
-export function useTaskPlan(notify: NotifyFn): TaskPlanModel {
+export interface TaskProviderRoute { providerId: string; modelId: string; endpoint: string; }
+
+export function useTaskPlan(notify: NotifyFn, providerRoute: TaskProviderRoute): TaskPlanModel {
   const [taskPlans, setTaskPlans] = useState<TaskPlanSummary[]>([]);
   const [currentPlan, setCurrentPlan] = useState<DesktopTaskPlan | null>(null);
   const [taskPanelExpanded, setTaskPanelExpanded] = useState<string | null>(null);
@@ -121,7 +123,7 @@ export function useTaskPlan(notify: NotifyFn): TaskPlanModel {
   // Errors propagate to the caller, which surfaces them in the preview panel.
   async function taskSuggest(scope: SuggestScope, opts: { taskId?: string; fromIndex?: number; toIndex?: number } = {}): Promise<TaskSuggestResult> {
     if (!currentPlan) throw Error("No current plan");
-    return window.witflag.taskPlanSuggest({ planId: currentPlan.id, scope, ...opts });
+    return window.witflag.taskPlanSuggest({ planId: currentPlan.id, scope, ...opts, ...providerRoute });
   }
   async function taskApplyProposal(proposal: TaskSuggestResult) {
     if (!currentPlan) throw Error("No current plan");
