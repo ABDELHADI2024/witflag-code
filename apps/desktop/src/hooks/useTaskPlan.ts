@@ -67,7 +67,13 @@ export function useTaskPlan(notify: NotifyFn): TaskPlanModel {
           else if (data.type === "plan-failed") status = "failed";
           else if (data.type === "plan-updated" && "status" in data && data.status) status = data.status;
           else if (data.type === "plan-created" && data.plan) status = data.plan.status;
-          return status === old.status ? old : { ...old, status };
+          return status === old.status && data.type !== "plan-cancelled" ? old : {
+            ...old,
+            status,
+            ...(data.type === "plan-cancelled" ? {
+              tasks: old.tasks.map(task => task.state === "pending" || task.state === "running" ? { ...task, state: "cancelled" as const } : task),
+            } : {}),
+          };
         });
       }
       if (data.type === "plan-confirmed" || data.type === "plan-unconfirmed") {
@@ -79,7 +85,7 @@ export function useTaskPlan(notify: NotifyFn): TaskPlanModel {
           if (!old || old.id !== data.planId) return old;
           const tasks = [...old.tasks];
           const idx = tasks.findIndex(t => t.id === data.taskId);
-          if (idx >= 0) tasks[idx] = { ...tasks[idx], state: data.state ?? tasks[idx].state, error: data.error ?? tasks[idx].error, result: data.result ?? tasks[idx].result };
+          if (idx >= 0) tasks[idx] = { ...tasks[idx], state: data.type === "task-started" ? "running" : data.state ?? tasks[idx].state, error: data.error ?? tasks[idx].error, result: data.result ?? tasks[idx].result };
           return { ...old, tasks };
         });
         if (progress) setTaskPlans(old => old.map(x => x.id === data.planId ? { ...x, progress } : x));
