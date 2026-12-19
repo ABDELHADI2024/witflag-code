@@ -1,7 +1,7 @@
 name: WITFLAG Desktop
 on:
   push:
-    branches: [main, feat/mission07-task-desktop, feat/consolidation-mission06]
+    branches: [main, feat/mission07-task-desktop, feat/consolidation-mission06, fix/mission08-chatgpt-stabilization]
     paths: ['apps/desktop/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-desktop.yml']
   pull_request:
     paths: ['apps/desktop/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-desktop.yml']
