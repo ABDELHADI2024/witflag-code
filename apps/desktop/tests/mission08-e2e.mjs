@@ -256,14 +256,15 @@ try {
     // (no dependencies) onto "first" is a valid move: [third, first, second].
     const before = await taskOrder();
     assert.deepEqual(before, ["first", "third", "second"], "unexpected order before the drag");
-    await taskRows().filter({ hasText: "third" }).dragTo(taskRows().filter({ hasText: "first" }));
-    await page.waitForTimeout(500);
-    const after = await taskOrder();
-    if (JSON.stringify(before) === JSON.stringify(after)) {
-      return { status: "NOT TESTED", reason:
-        "HTML5 drag-and-drop events did not fire under Playwright in Electron; the move buttons (A03.1-A03.4) exercise the same store operation and are validated" };
-    }
-    assert.deepEqual(after, ["third", "first", "second"]);
+    const source = taskRows().filter({ hasText: "third" });
+    const target = taskRows().filter({ hasText: "first" });
+    await source.dragTo(target);
+    // Wait for the asynchronous IPC/store update rather than accepting a skip.
+    await page.waitForFunction(() => {
+      const titles = Array.from(document.querySelectorAll(".task-agent-view .task-item .task-title"), el => el.textContent);
+      return JSON.stringify(titles) === JSON.stringify(["third", "first", "second"]);
+    }, null, { timeout: 5000 });
+    assert.deepEqual(await taskOrder(), ["third", "first", "second"]);
     await shot("a03-dnd");
   });
 
@@ -433,7 +434,8 @@ try {
   await writeFile(join(out, "results.json"), JSON.stringify({ results, pageErrors, evidence: out }, null, 2));
   console.log("Mission 08 E2E results written to", join(out, "results.json"));
   const failed = results.filter((r) => r.status === "FAIL");
-  console.log(`Mission 08 E2E summary: ${results.filter((r) => r.status === "PASS").length} PASS, ${failed.length} FAIL`);
+  const notTested = results.filter((r) => r.status !== "PASS" && r.status !== "FAIL");
+  console.log(`Mission 08 E2E summary: ${results.filter((r) => r.status === "PASS").length} PASS, ${failed.length} FAIL, ${notTested.length} NOT TESTED`);
   await rm(profile, { recursive: true, force: true }).catch(() => {});
-  process.exitCode = failed.length ? 1 : 0;
+  process.exitCode = failed.length || notTested.length ? 1 : 0;
 }
