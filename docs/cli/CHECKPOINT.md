@@ -520,3 +520,66 @@ Les commits sont bien publiés, mais leur CI doit être vérifiée sur le SHA fi
 - V1.0 stable : **NO GO**.
 
 Suite : récupérer le run déclenché par `9af333e)/`216e2d2), lire tous les logs Linux/Windows/Chromium, corriger les échecs éventuels. Ensuite poursuivre la matrice PRO et les tests de restauration/session crash/race. Aucun secret, ancien dépôt, Desktop ou release stable modifié.
+
+
+# Reprise autonome — 2026-12-25 22:05 UTC
+
+## HEAD et vérifications GitHub
+
+- Dépôt : `ABDELHADI2024/witflag-code`, branche `main` exclusivement.
+- HEAD avant cette séquence : `f19354a272f14a16ec4eab985db34291c695c089`, vérifié via branches/main ; `protected=false`, `protection.enabled=false`.
+- SHA initial demandé `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a` : runs push `48964800076` et `48964800077`, tous deux completed/success (preuves historiques, pas CI du HEAD courant).
+- Runs exacts de la correction de pagination :
+  - `9af333e4d98e0711ebfc82536835c20c5e768167`: CLI `51848120641` completed/success ; type audit `51848120691` completed/success.
+  - `216e2d25c3a6c1e279b1e6ecd6836bb761264338`: CLI `51848131958` completed/success ; type audit `51848131894` completed/success.
+- Logs bruts consultés : jobs Windows `160294337231`, Linux `160294337498`, Chromium `160294337505` pour le premier SHA ; jobs Linux `160295239955`, Windows `160295240165`, Chromium `160295239716` pour le SHA de tests.
+- Run `9af333e`: Linux et Windows chacun 221 tests, 216 pass, 0 fail, 5 skipped. Chromium 1/1 pass. Windows ConPTY et DPAPI jetable exécutés avec succès ; leurs étapes sont skipped sur Linux. Type audit `tsc --project tsconfig.cli.json` success.
+- Run `216e2d2`: Linux et Windows chacun 223 tests, 218 pass, 0 fail, 5 skipped. Chromium 1/1 pass. Le type audit exact success.
+- Les cinq tests skipped par OS demeurent NOT TESTED ; ne pas les certifier par extrapolation.
+
+## Correctif GitHub livré et vérifié
+
+- Pagination `githubListPullRequests` publiée sur main : `9af333e4d98e0711ebfc82536835c20c5e768167`.
+- Tests multi-pages 100+1, limite 10 pages/1000 PR et réponse malformée ajoutés : `216e2d25c3a6c1e279b1e6ecd6836bb761264338`.
+- Les tests ajoutés sont compris dans les 223 tests des runs ci-dessus ; aucun échec constaté.
+- Code relu au HEAD : client GitHub garde timeout 15 s, refus des redirections, limite de réponse 1 MiB, erreur générique sans corps/token. La pagination s'arrête sur page <100 et refuse un résultat potentiellement tronqué au-delà de 1000 PR.
+
+## Correctif sécurité CI supplémentaire
+
+- Le workflow type audit `.github/workflows/witflag-cli-types.yml` utilisait encore `actions/checkout@v4` et `actions/setup-node@v4`, contrairement au workflow CLI déjà migré.
+- HEAD vérifié avant écriture : `f19354a272f14a16ec4eab985db34291c695c089`.
+- Les deux références ont été migrées vers `@v7` sur main.
+- Commit : `fc92d2f6a28ae893e2cb6f125c50bd607a57b632`.
+- À l'instant du checkpoint, aucun run push exact n'était retourné pour ce commit ; CI de cette migration : NOT TESTED en attente d'observation.
+
+## Revue sessions et restauration
+
+- `sessions.mjs` et `sessions.test.mjs` relus : migration v1→v2, isolation par chemin réel de projet, import legacy explicite, validation de transcript, révision optimiste et refus des writers périmés présents. Les tests de base sont inclus dans la CI CLI verte. Crash recovery, corruption à chaque point d'écriture, concurrence multi-processus et confidentialité des métadonnées : NOT TESTED.
+- `restore.mjs` et `restore.test.mjs` relus : approbation explicite, SHA-256, conflit avant remplacement, contrôle de lien/inode/device et taille bornée présents. Tests existants passent dans la CI précédente ; tests dédiés aux interruptions, symlinks/races et crash recovery : NOT TESTED.
+- Aucun correctif applicatif de restauration/session n'a été publié dans cette séquence, faute de défaut reproductible établi à partir des éléments inspectés.
+
+## État des écarts
+
+- PRO-04-E : base de restauration et tests existants verts dans CI ; 5 tests ignorés par OS et crash/race restent NOT TESTED.
+- PRO-04-F/G/H/I : pagination PR corrigée et tests CI verts ; matrice complète des critères GitHub, permissions réelles, rate limits, commentaires autorisés et recette live restent NOT TESTED.
+- PRO-06 : migrations/isolation/révisions couvertes par tests unitaires ; crash/multi-processus et audit métadonnées NOT TESTED.
+- PRO-07 : packaging et installation CI Windows/Linux prouvés ; npm public reste 0.1.1 selon recherche publique du 2026-12-25, manifeste source 0.1.2 + private:true. Publication 0.1.2, provenance, SBOM et licence de l'archive : NOT TESTED. Workflow publish reste désactivé.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : clôture exhaustive NOT TESTED ; matrice exigences→code→tests→SHA absente/incomplète.
+- Actions v4 restantes : le workflow type audit vient d'être corrigé ; d'autres workflows hors CLI (LOT/Desktop) n'ont pas été modifiés.
+- Sécurité P0 finale, licence, provenance, recette utilisateur réelle : NOT TESTED.
+- Windows/Linux prioritaires ; macOS reporté.
+- Protection main : toujours non activée au dernier GET. Aucun contournement de permissions. Une intervention d'administrateur reste nécessaire pour règles PR/checks et force-push.
+- Aucun ancien dépôt, Desktop, secret ou release stable touché. V1.0 stable : **NO GO**.
+
+## Suite
+
+1. Vérifier les runs exacts déclenchés par `fc92d2f` et leurs logs.
+2. Construire la matrice exhaustive des critères PRO à partir des documents normatifs présents dans le dépôt.
+3. Compléter tests crash/race restauration et sessions multi-processus.
+4. Spécifier API/ACP avant implémentation, puis tests de protocole et de refus.
+5. Auditer lockfile/dépendances, licence, SBOM et provenance sans mise à niveau aveugle.
+6. Maintenir publication npm et release stable bloquées jusqu'à sécurité, licence et recette réelle.
+7. Protéger main via un administrateur autorisé.
+
+Aucun PASS n'est extrapolé ; toute vérification non exécutée reste NOT TESTED.
