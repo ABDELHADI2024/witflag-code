@@ -228,3 +228,32 @@ PR prête à relire ; merge uniquement sur instruction explicite.
 5. Continuer Windows/Linux ; macOS reporté selon le périmètre demandé.
 
 Aucun code applicatif ni test n'a été modifié dans cette exécution. Aucun correctif n'a été inventé car les workflows demandés sont verts. Aucun release stable : **NO GO**.
+
+
+# Reprise autonome — 2026-12-25 15:06 UTC
+
+## Vérification indépendante du HEAD et des workflows
+
+- HEAD de `main` revérifié avant cette écriture : `e249d2a28f0a1c67e07f22a38c18cc57786d89ea`. Parent : `fff61484175e0122f7892e18e8cf22db677b7598`.
+- Aucun workflow `push` ni `pull_request` n'est associé au SHA `e249d2a...` (recherche exacte GitHub Actions). Le checkpoint est documentaire et les filtres du workflow CLI ne lancent pas de tests pour cette modification.
+- Sur le SHA demandé `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a`, les runs push exacts sont toujours :
+  - [48964800077 — WITFLAG CLI](https://github.com/ABDELHADI2024/witflag-code/actions/runs/48964800077) : completed / success.
+  - [48964800076 — WITFLAG CLI type audit](https://github.com/ABDELHADI2024/witflag-code/actions/runs/48964800076) : completed / success.
+- Jobs réinterrogés dans cette session : typecheck `150602027102`; Linux `150602088497`; Windows `150602088695`; Chromium `150602088965`. Tous completed / success. Les logs bruts ont été récupérés pour les quatre jobs. Le typecheck indique Node 22.18.0 / npm 10.9.3 et `tsc --project tsconfig.cli.json` sans erreur. Linux et Windows ont exécuté tests, doctor, terminal doctor, packaging, npm pack, installation globale et commandes de smoke test sans étape en échec. Chromium indique 1 test PASS, 0 FAIL, 0 SKIP.
+- Les logs font apparaître des avertissements de dépendances dépréciées (`rimraf@2`, `inflight`, `glob@7`, `lodash.isequal`, `punycode`, `url.parse`) et des actions GitHub encore ciblées Node 20, forcées sur Node 24. Ce sont des alertes de maintenance/supply-chain à traiter, pas des échecs observés dans ces runs.
+- Les cinq tests CLI ignorés par plateforme indiqués par les rapports précédents restent **NOT TESTED**. Les résultats historiques de fee7ad1 ne certifient pas le HEAD courant.
+
+## État courant contrôlé
+
+- La réponse de l'API branches/main donne `protected=false` et `protection.enabled=false`. Une lecture dédiée de l'endpoint de protection retourne HTTP 403 (permission d'intégration insuffisante). La protection de branche est donc absente selon l'objet branche, mais sa configuration administrative ne peut pas être changée avec les permissions présentes. Aucun contournement ni changement de permissions n'a été tenté.
+- `apps/cli/package.json` au HEAD `e249d2a...` : version `0.1.2`, `private: true`. La page npm publique consultée le 2026-12-25 expose toujours `@witflag/cli 0.1.1`. Il s'agit d'un écart de distribution non résolu ; aucune publication 0.1.2 n'est démontrée.
+- Les sources de restauration, GitHub et sessions existent, mais leur présence n'est pas une certification exhaustive. PRO-04-F/G/H/I, PRO-06, PRO-07, PRO-08 et les écarts PRO-01/02/03/05 demeurent partiellement ou totalement **NOT TESTED** selon le domaine. Aucun test ni code applicatif n'a été ajouté dans cette exécution.
+- Le flux de branche main est non protégé : c'est un blocage P0 de gouvernance pour une livraison stable. La connexion GitHub courante ne permet pas de modifier la protection (HTTP 403 sur endpoint administratif). Intervention d'un administrateur du dépôt nécessaire pour exiger PR, checks, revue et interdire force-push/suppression.
+- Sécurité P0 finale, provenance npm, licence, recette sur machine propre et validation réelle utilisateur : **NOT TESTED**. macOS reste reporté. Release stable : **NO GO**.
+
+## Suite immédiate
+
+1. Administrateur : activer la protection/ruleset de `main` ; ne pas poursuivre de publication stable avant preuve.
+2. Réconcilier version manifeste privée 0.1.2 avec paquet public 0.1.1 : examiner tag, contenu tarball, licence et provenance avant toute publication.
+3. Ajouter une matrice PRO-01..08 critère par critère reliant contrat, code, test, SHA CI et recette ; aucun PASS sans exécution.
+4. Reprendre les correctifs applicatifs indépendants après cette matrice ; lancer CI ciblée Windows/Linux sur chaque SHA de code.
