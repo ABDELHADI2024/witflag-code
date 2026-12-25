@@ -320,3 +320,34 @@ Aucun code applicatif ni test n'a été modifié dans cette exécution. Aucun co
 5. Corriger la politique de concurrence CI et les versions d'actions Node 24 dans un changement séparé, après validation des versions compatibles.
 
 Aucun fichier applicatif n'a été modifié dans cette session : aucun échec n'a été trouvé dans les runs de référence et les critères PRO incomplets ne peuvent pas être implémentés honnêtement sans leurs contrats. Cette session ajoute une revue de code et une traçabilité vérifiable. Aucun nouveau test n'a été exécuté. Release stable : **NO GO**. macOS reste reporté.
+
+
+# Reprise autonome — 2026-12-25 18:06 UTC
+
+## Vérification exacte et modification CI
+
+- HEAD avant écriture : `457c60e99a99b7658998bfd86b91e88000984895`.
+- SHA de référence `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a` : workflows push exacts `48964800076` (type audit) et `48964800077` (CLI), tous deux `completed/success`. Aucun status check additionnel retourné. Ces résultats restent historiques et ne certifient pas le HEAD actuel.
+- Lecture du workflow `.github/workflows/witflag-cli.yml` : `concurrency.cancel-in-progress: true` pouvait annuler un run actif du même groupe lorsqu'un nouveau push arrivait. Le besoin explicite de ne pas annuler inutilement les runs CI justifiait de supprimer ce comportement.
+- Correctif publié sur `main` : `cancel-in-progress: false`, commit `cc2614d2de112ec86b1806737077f200af941bee`. Aucun autre fichier applicatif ou workflow Desktop modifié.
+- HEAD revérifié après écriture : `cc2614d2de112ec86b1806737077f200af941bee`.
+- Workflow déclenché sur le SHA exact : [WITFLAG CLI run 51826591511](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51826591511). Au moment du checkpoint : Windows `in_progress`, Linux et Chromium `queued`. Conclusion finale : **NOT TESTED / en cours**. Ne pas déduire un PASS avant fin des trois jobs et lecture de leurs logs.
+- La modification ne touche pas au code CLI ; elle fiabilise l'ordonnancement CI. Les tests fonctionnels de restauration, sessions et autres contrats restent non exécutés sur ce SHA.
+
+## Contrats PRO et sécurité
+
+- Les rapports LOT-01, LOT-02 et LOT-05 ont été relus sur `main`. LOT-01 rapporte 12 providers et tests simulés sur vrais adaptateurs ; tests live faute de credentials : NOT TESTED. LOT-02 rapporte commandes CLI GitHub et mission, avec reprise `mission resume` explicitement NOT IMPLEMENTED et entrées TUI github/mission absentes. LOT-05 décrit quatre corrections P0 historiques et leurs tests sur une branche antérieure ; cela ne vaut pas une certification P0 actuelle de `main`.
+- PRO-04-F/G/H/I, PRO-06 complet, PRO-07 publication/provenance, PRO-08 API/ACP et fermeture exhaustive PRO-01/02/03/05 : **NOT TESTED / non clôturés** selon les preuves disponibles.
+- Le manifeste CLI actuel demeure `0.1.2` + `private: true`, alors que le registre npm public consulté le 2026-12-25 affiche `0.1.1` ([fiche npm](https://www.npmjs.com/package/@witflag/cli)). Écart à réconcilier avant toute publication. Le workflow publish reste explicitement désactivé ; aucun paquet publié.
+- L'API branches/main continue d'indiquer `protected=false` et `protection.enabled=false`. L'accès administratif requis n'est pas disponible ; aucun contournement tenté.
+- Sécurité finale, licence, provenance, installation propre et recette utilisateur réelle : **NOT TESTED**. Windows/Linux prioritaires ; macOS reporté. Release stable : **NO GO**.
+
+## Suite
+
+1. Attendre et examiner les jobs du run 51826591511 sur SHA exact `cc2614d...`; corriger seulement les échecs observés.
+2. Construire une matrice PRO-01..08 critère par critère à partir des contrats sources ; lier chaque critère à code, test, SHA et run.
+3. Compléter les tests restauration/session (filesystem adversarial, crash recovery, concurrence multi-processus et chemins Windows) et les critères PRO-04-F/G/H/I et PRO-08.
+4. Résoudre l'écart npm, licence et provenance avant toute réactivation du workflow de publication.
+5. Demander à un administrateur autorisé de protéger `main` (PR, checks requis, revue, interdiction force-push/suppression).
+
+Aucune fonctionnalité applicative PRO n'a été déclarée terminée dans cette exécution. Aucun PASS non exécuté n'est revendiqué.
