@@ -1,3 +1,29 @@
+# Checkpoint d'exécution — 2026-12-25
+
+Branche exclusivement ciblée : `main`.
+HEAD observé avant cette mise à jour : `8db93815dcb33eae01241860881ce16d0c257b95` (commit documentaire du 2026-12-18). L'historique GitHub récent confirme ce SHA comme dernier commit de `main` au moment du contrôle.
+
+## CI et restauration — SHA exact de départ
+
+SHA demandé : `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a`.
+
+- Run CLI : [48964800077](https://github.com/ABDELHADI2024/witflag-code/actions/runs/48964800077) — SUCCESS.
+- Run type audit : [48964800076](https://github.com/ABDELHADI2024/witflag-code/actions/runs/48964800076) — SUCCESS.
+- Jobs et logs bruts relus : typecheck `150602027102`; Linux `150602088497`; Windows `150602088695`; Chromium `150602088965`.
+- Tests du workspace CLI sur Linux : 90 total, 85 pass, 0 fail, 5 skipped. Windows : 90 total, 85 pass, 0 fail, 5 skipped. Les tests de restauration observés incluent la conservation des fichiers non concernés, le refus de modifications périmées ou non autorisées, l'approbation, l'intégrité du backup et le contrôle du fichier courant. Ils passent sur les deux runners.
+- Chromium : 1 test pass, 0 fail, 0 skipped.
+- Type audit : étape TypeScript `tsc --project tsconfig.cli.json` terminée avec succès.
+- Les jobs de packaging/install CLI Linux et Windows ont terminé toutes leurs étapes, y compris `doctor`, `terminal doctor`, `npm pack`, installation du paquet et vérification de la CLI. Les avertissements de dépréciation Node/actions sont présents dans les logs ; aucun échec de job constaté.
+- Les cinq tests ignorés par plateforme restent **NOT TESTED / non certifiés**. Le succès du workflow ne les transforme pas en PASS.
+
+## HEAD actuel et suite
+
+- Aucun workflow `push` associé au HEAD `8db93815...` n'a été retourné par la recherche exacte.
+- Le commit `8db93815...` ne contient qu'une mise à jour documentaire du checkpoint précédent. Aucun échec CI sur ce HEAD n'est démontré ; les logs du SHA de départ sont verts.
+- Aucun correctif applicatif n'a été nécessaire à partir des échecs observés, car aucun échec n'a été trouvé dans les runs demandés. Ne pas inventer de correction.
+- PRO-04-F/G/H/I, PRO-06, PRO-07, PRO-08 et clôture exhaustive des écarts PRO-01/02/03/05 : **NOT TESTED** dans cette exécution. Leur inventaire de critères, preuve de couverture, sécurité P0 et recette complète restent à réaliser.
+- Windows/Linux restent prioritaires ; macOS reporté. Licence, revue sécurité finale, distribution publique contrôlée et recette utilisateur réelle restent à certifier. **V1.0 stable : NO GO.**
+
 # Checkpoint courant — 2026-12-18
 
 Branche : `main`. SHA contrôlé : `dd318e917a0206e9c07506ea02dc090f12037a0f` (avant ce commit documentaire).
