@@ -59,3 +59,24 @@ test('github validates repo, pull number and token format before any transport c
  await assert.rejects(githubCommentPullRequest('o/r',7,'x',{env:{GITHUB_TOKEN:SECRET+' with space'},transport}),(e)=>e.message==='Invalid credential in GITHUB_TOKEN');
  assert.equal(called,false);
 });
+
+
+test('github pull request listing follows bounded pagination',async()=>{
+ const calls=[];
+ const first=Array.from({length:100},(_,i)=>({number:i+1,title:'PR '+(i+1),state:'open',head:{ref:'feat/'+i},html_url:'https://github.com/o/r/pull/'+(i+1)}));
+ const second=[{number:101,title:'PR 101',state:'open',head:{ref:'feat/101'},html_url:'https://github.com/o/r/pull/101'}];
+ const transport=async(u)=>{const url=new URL(String(u));calls.push(url.searchParams.get('page'));return json(url.searchParams.get('page')==='1'?first:second);};
+ const result=await githubListPullRequests('o/r',{env:{},transport});
+ assert.deepEqual(calls,['1','2']);
+ assert.equal(result.length,101);
+ assert.equal(result[100].number,101);
+});
+
+test('github pull request listing rejects malformed and over-limit pagination responses',async()=>{
+ let page=0;
+ const full=Array.from({length:100},(_,i)=>({number:i+1,title:'PR',state:'open',head:{ref:'main'},html_url:'https://github.com/o/r/pull/'+(i+1)}));
+ const transport=async()=>{page++;return json(full);};
+ await assert.rejects(githubListPullRequests('o/r',{env:{},transport}),/Too many GitHub pull requests/);
+ assert.equal(page,10);
+ await assert.rejects(githubListPullRequests('o/r',{env:{},transport:async()=>json({items:[]})}),/Invalid GitHub response/);
+});
