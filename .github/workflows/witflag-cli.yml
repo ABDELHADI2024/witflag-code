@@ -8,7 +8,7 @@ on:
     paths: ['apps/cli/**', 'packages/**', 'scripts/**', 'package.json', 'package-lock.json', '.github/workflows/witflag-cli.yml']
 concurrency:
   group: witflag-cli-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
