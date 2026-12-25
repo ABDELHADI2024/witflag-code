@@ -94,9 +94,17 @@ export async function githubStatus(repoValue, { env = process.env, transport, si
 
 export async function githubListPullRequests(repoValue, { env = process.env, transport, signal } = {}) {
   const repo = parseRepo(repoValue);
-  const data = await githubRequest(repoPath(repo) + '/pulls?state=open&per_page=100', { token: resolveGitHubToken(env), transport, signal });
-  if (!Array.isArray(data) || data.length > 1000) throw Error('Invalid GitHub response');
-  return data.map(pr => ({
+  const token = resolveGitHubToken(env);
+  const all = [];
+  // GitHub caps a page at 100. Bound traversal to 10 pages (1000 PRs).
+  for (let page = 1; page <= 10; page++) {
+    const data = await githubRequest(repoPath(repo) + '/pulls?state=open&per_page=100&page=' + page, { token, transport, signal });
+    if (!Array.isArray(data) || data.length > 100) throw Error('Invalid GitHub response');
+    all.push(...data);
+    if (data.length < 100) break;
+    if (page === 10) throw Error('Too many GitHub pull requests');
+  }
+  return all.map(pr => ({
     number: pr?.number ?? null,
     title: pr?.title ?? null,
     state: pr?.state ?? null,
