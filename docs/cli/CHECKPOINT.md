@@ -257,3 +257,25 @@ Aucun code applicatif ni test n'a été modifié dans cette exécution. Aucun co
 2. Réconcilier version manifeste privée 0.1.2 avec paquet public 0.1.1 : examiner tag, contenu tarball, licence et provenance avant toute publication.
 3. Ajouter une matrice PRO-01..08 critère par critère reliant contrat, code, test, SHA CI et recette ; aucun PASS sans exécution.
 4. Reprendre les correctifs applicatifs indépendants après cette matrice ; lancer CI ciblée Windows/Linux sur chaque SHA de code.
+
+
+# Sécurisation de la distribution — 2026-12-25
+
+- HEAD contrôlé avant cette écriture : `615d67ec48b89acfa7f5370eb5466cfe55f333ad` sur `main`.
+- CI exacte du SHA courant `66692fb22cb2fef74c08fabc42ed8030afa5139a` : aucun run `push` ni `pull_request`, et aucun status check rapporté. Donc **NOT TESTED** sur ce HEAD.
+- CI du SHA demandé `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a` : runs push `48964800076` et `48964800077`, tous deux SUCCESS. Résultats historiques uniquement ; ils ne certifient pas le HEAD actuel.
+- Revue du workflow `.github/workflows/witflag-cli-publish.yml` : le déclencheur tag `v*` publiait automatiquement le tarball sur npm via `NPM_TOKEN`, sans exiger dans ce workflow une validation sécurité, licence, recette Windows/Linux ni provenance. C'était incompatible avec la règle de non-publication stable avant certification.
+- Mesure de réduction du risque publiée sur `main` : le déclencheur tag a été retiré et le job de publication est explicitement désactivé (`if: false`). Le workflow ne peut plus publier automatiquement. Aucun secret n'a été lu ou modifié ; aucun paquet n'a été publié.
+- Commit de sécurisation du workflow : `615d67ec48b89acfa7f5370eb5466cfe55f333ad`.
+- Écart npm confirmé par consultation publique du 2026-12-25 : registre `@witflag/cli` affiche `0.1.1`, tandis que `apps/cli/package.json` sur le HEAD précédent indique `0.1.2` et `private: true`. Aucune publication `0.1.2` n'est démontrée. Voir [fiche npm](https://www.npmjs.com/package/@witflag/cli).
+- Workflow CLI principal : `.github/workflows/witflag-cli.yml` filtre les pushes aux chemins CLI/packages/scripts/manifeste/workflow. Les mises à jour de checkpoint seules ne déclenchent pas les tests. Son groupe de concurrence utilise `cancel-in-progress: true` ; à revoir car un push rapproché sur la même ref peut annuler un run actif.
+- Gouvernance P0 : l'API branches/main indique toujours `protected=false`, `protection.enabled=false`. L'accès de lecture de l'endpoint administratif de protection retourne 403 ; aucun changement de protection n'a été tenté.
+- Aucune correction fonctionnelle ni test applicatif n'a été livré dans cette tranche. PRO-04-F/G/H/I, PRO-06, PRO-07, PRO-08 et les écarts PRO-01/02/03/05 restent non certifiés ; cinq tests ignorés par plateforme restent NOT TESTED. macOS reporté.
+- Sécurité P0 finale, licence, provenance de paquet et recette propre réelle : NOT TESTED. V1.0 stable : **NO GO**.
+
+## Suite
+1. Administrateur du dépôt : activer règles de protection de `main` (PR obligatoire, checks requis, revue, pas de force-push/suppression).
+2. Construire une matrice de preuve PRO-01..08 critère par critère, avec chemins de code, tests, SHA et runs exacts.
+3. Corriger et tester les contrats incomplets sur runners Windows/Linux ; ne pas compter les skips comme PASS.
+4. Concevoir un pipeline de publication avec approbation d'environnement, provenance OIDC/npm, validation licence/SBOM et recette d'installation propre ; ne réactiver la publication qu'après certification.
+5. Revoir le risque d'annulation CI et les dépendances/actions obsolètes avant V1.0.
