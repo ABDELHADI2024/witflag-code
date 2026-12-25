@@ -475,3 +475,48 @@ Prochaine étape : attendre et lire la CI du SHA `5a0d884...`; corriger uniqueme
 7. Garder la publication npm et V1.0 stable bloquées jusqu'à validation sécurité, licence, provenance et recette réelle.
 
 Aucun PASS n'est extrapolé. V1.0 stable : **NO GO**.
+
+
+# Reprise autonome — 2026-12-25 21:05 UTC (suite code)
+
+## CI Node 24 — run exact terminé
+
+- HEAD de départ vérifié : `20d445726a565849258819574d912c2e0eb717fd`.
+- Run `51840970866` du SHA `5a0d88426cada2e3fcaf7f8c00db76eef57e9a90) : completed/success.
+- Jobs bruts :
+  - Linux `160271401849) : success, TAP 221 tests, 5 skipped ; doctor, terminal doctor, package, npm pack, installation et upload artefact passés.
+  - Windows `160271402228) : success, TAP 221 tests, 5 skipped ; ConPTY smoke réussi, DPAPI jetable 1/1 pass ; package, npm pack, installation et artefact passés.
+  - Chromium `160271402222) : success, 1/1 pass.
+- Artefacts : Linux `17870590184), Windows `17870470272`, rétention 7 jours. Aucun paquet public.
+- Les 5 tests skipped par OS demeurent NOT TESTED.
+
+## Correctif fonctionnel GitHub PR — publié sur main
+
+Revue de `apps/cli/src/github.mjs) : la commande `github pr list` ne lisait que la première page (100 éléments) et pouvait annoncer une liste incomplète. Correctif borné publié :
+
+1. `githubListPullRequests()` suit les pages REST `page=1..10), `per_page=100).
+2. Chaque page doit être un tableau de 100 éléments maximum.
+3. Arrêt dès qu'une page contient moins de 100 PR.
+4. Refus explicite au-delà de 1000 PR au lieu de retourner silencieusement un résultat tronqué.
+5. Timeout, limite de 1 MiB par réponse, redirections refusées et erreurs génériques existants conservés.
+
+Commits publiés directement sur `main) :
+- Code : `9af333e4d98e0711ebfc82536835c20c5e768167`.
+- Tests : `216e2d25c3a6c1e279b1e6ecd6836bb761264338`.
+- Tests ajoutés : pagination 100+1 éléments sur deux pages, borne de 10 pages, refus d'une réponse non-tableau.
+
+Les commits sont bien publiés, mais leur CI doit être vérifiée sur le SHA final. Aucun PASS de ces nouveaux tests n'est revendiqué avant la fin du run.
+
+## Checkpoint et limites
+
+- HEAD vérifié avant cette mise à jour documentaire : `216e2d25c3a6c1e279b1e6ecd6836bb761264338`.
+- Le changement docs seul ne déclenche pas le workflow CLI, dont les filtres paths excluent `docs/cli/**).
+- PRO-04-F/G/H/I : pagination PR corrigée ; autres critères d'intégration GitHub, permissions/rate-limit et recette complète restent NOT TESTED.
+- PRO-06 sessions : migration/isolation/révision testées dans la CI précédente ; crash recovery et multi-processus NOT TESTED.
+- PRO-07 distribution : artefacts CI prouvés ; publication, provenance, licence et installation indépendante finale NOT TESTED. Le workflow de publication demeure désactivé.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : clôture exhaustive NOT TESTED faute de matrice complète.
+- Protection de `main) : aucun endpoint d'écriture des règles disponible dans cette connexion. Le dépôt expose `admin=true` au niveau repo, mais l'endpoint de lecture protection a retourné 403 Resource not accessible by integration ; ne pas en déduire que les règles ont été modifiées.
+- V1.0 stable : **NO GO**.
+
+Suite : récupérer le run déclenché par `9af333e)/`216e2d2), lire tous les logs Linux/Windows/Chromium, corriger les échecs éventuels. Ensuite poursuivre la matrice PRO et les tests de restauration/session crash/race. Aucun secret, ancien dépôt, Desktop ou release stable modifié.
