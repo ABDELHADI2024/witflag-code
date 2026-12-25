@@ -99,7 +99,12 @@ export async function githubListPullRequests(repoValue, { env = process.env, tra
   // GitHub caps a page at 100. Bound traversal to 10 pages (1000 PRs).
   for (let page = 1; page <= 10; page++) {
     const data = await githubRequest(repoPath(repo) + '/pulls?state=open&per_page=100&page=' + page, { token, transport, signal });
-    if (!Array.isArray(data) || data.length > 100) throw Error('Invalid GitHub response');
+    if (!Array.isArray(data) || data.length > 100 || data.some(pr =>
+      !pr || typeof pr !== 'object' || Array.isArray(pr) ||
+      !Number.isSafeInteger(pr.number) || pr.number <= 0 ||
+      typeof pr.title !== 'string' || typeof pr.state !== 'string' ||
+      typeof pr.head?.ref !== 'string' || typeof pr.html_url !== 'string'
+    )) throw Error('Invalid GitHub response');
     all.push(...data);
     if (data.length < 100) break;
     if (page === 10) throw Error('Too many GitHub pull requests');

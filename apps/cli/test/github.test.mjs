@@ -72,6 +72,12 @@ test('github pull request listing follows bounded pagination',async()=>{
  assert.equal(result[100].number,101);
 });
 
+test('github pull request listing rejects malformed pull request entries',async()=>{
+ for (const malformed of [null, {}, {number:0,title:'x',state:'open',head:{ref:'main'},html_url:'https://github.com/o/r/pull/1'}, {number:1,title:'x',state:'open',head:{},html_url:'https://github.com/o/r/pull/1'}]) {
+  await assert.rejects(githubListPullRequests('o/r',{env:{},transport:async()=>json([malformed])}),/Invalid GitHub response/);
+ }
+});
+
 test('github pull request listing rejects malformed and over-limit pagination responses',async()=>{
  let page=0;
  const full=Array.from({length:100},(_,i)=>({number:i+1,title:'PR',state:'open',head:{ref:'main'},html_url:'https://github.com/o/r/pull/'+(i+1)}));

@@ -583,3 +583,37 @@ Suite : récupérer le run déclenché par `9af333e)/`216e2d2), lire tous les lo
 7. Protéger main via un administrateur autorisé.
 
 Aucun PASS n'est extrapolé ; toute vérification non exécutée reste NOT TESTED.
+
+
+# Reprise autonome — 2026-12-25 23:06 UTC
+
+## HEAD, CI et nouvel audit
+- Dépôt public confirmé : `ABDELHADI2024/witflag-code`, branche par défaut `main`. HEAD vérifié avant écriture : `d14f130fc77e73b86f01b7790871908503b8cd61`.
+- Point de départ demandé `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a` : push runs `48964800076` et `48964800077`, tous deux SUCCESS (preuves historiques du SHA exact).
+- Type audit de la migration actions v7 : run `51854995543`, job `160316426714`, completed/success. Logs bruts relus : checkout@v7, setup-node@v7, installation workspace et `tsc --project tsconfig.cli.json` ont terminé avec succès. Avertissements npm de dépréciation (dont glob@7.2.3) observés ; aucun échec de ce job.
+- HEAD courant avant cette écriture est `d14f130fc77e73b86f01b7790871908503b8cd61`; le commit précédent `d14f130` est documentaire. Aucun workflow CLI push n'a été retourné pour ce SHA docs-only.
+
+## Correctif applicatif GitHub — PR list
+- Audit de `apps/cli/src/github.mjs` : la pagination est bornée à 10 pages/1000 éléments, mais ne validait jusque-là que la forme tableau et la taille des pages. Un élément malformé pouvait être converti silencieusement en résultat partiellement nul.
+- Correctif : validation stricte de chaque entrée PR (objet non-null, numéro entier positif sûr, title/state/ref/url chaînes) avant agrégation.
+- Test de régression ajouté pour null, objet vide, numéro invalide et head.ref absent.
+- Code et test publiés ensemble dans le même commit sur `main`. La CI du nouveau SHA doit encore s'exécuter : NOT TESTED tant que les jobs ne sont pas terminés.
+
+## États non clôturés
+- PRO-04-E restauration : base de tests historique verte sur le SHA de référence ; tests crash/race et 5 tests ignorés par OS : NOT TESTED.
+- PRO-04-F/G/H/I : pagination désormais bornée et entrées validées ; matrice complète permissions/rate-limit/recette GitHub live : NOT TESTED.
+- PRO-06 sessions : migrations/isolation/révisions ont des tests de base ; crash recovery, corruption aux points d'écriture et concurrence multi-processus : NOT TESTED.
+- PRO-07 distribution : packaging CI Windows/Linux historiquement vert ; npm public observé à 0.1.1 par la recherche publique du 2026-12-25, manifeste source 0.1.2 + private:true. Provenance, SBOM, licence du tarball et clean install final : NOT TESTED. Publication toujours désactivée.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : matrice exhaustive exigences→code→tests→SHA non établie ; clôture NOT TESTED.
+- Protection de main : pas de preuve d'activation des règles ; ne pas considérer la branche protégée.
+- Sécurité P0 finale, licence et recette réelle : NOT TESTED. Windows/Linux prioritaires ; macOS reporté.
+- Aucun ancien dépôt, Desktop, secret ou release stable modifié. V1.0 stable : NO GO.
+
+## Suite
+1. Lire les jobs et logs du nouveau SHA ; corriger tout échec exact avant d'avancer.
+2. Établir la matrice normative PRO-04-F/G/H/I, PRO-06, PRO-07, PRO-08 et écarts PRO-01/02/03/05 à partir des fichiers de spécification réellement présents.
+3. Ajouter tests de crash/race restauration et sessions multi-processus.
+4. Définir le contrat API/ACP avant implémentation et ajouter tests de protocole/refus.
+5. Auditer lockfile, dépendances transitives, licences, SBOM et provenance sans mise à niveau aveugle.
+6. Garder publication npm et V1.0 stable bloquées jusqu'à sécurité, licence et recette réelle.
