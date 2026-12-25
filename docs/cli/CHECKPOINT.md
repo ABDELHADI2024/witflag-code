@@ -279,3 +279,44 @@ Aucun code applicatif ni test n'a été modifié dans cette exécution. Aucun co
 3. Corriger et tester les contrats incomplets sur runners Windows/Linux ; ne pas compter les skips comme PASS.
 4. Concevoir un pipeline de publication avec approbation d'environnement, provenance OIDC/npm, validation licence/SBOM et recette d'installation propre ; ne réactiver la publication qu'après certification.
 5. Revoir le risque d'annulation CI et les dépendances/actions obsolètes avant V1.0.
+
+
+# Reprise autonome — 2026-12-25 17:06 UTC
+
+## HEAD et vérification de départ
+
+- Dépôt ciblé : `ABDELHADI2024/witflag-code`, branche `main` uniquement. Recherche GitHub des commits récents immédiatement avant écriture : HEAD observé `70d7c73fea6d1a38db8f915419891110e7d48148`. Aucun travail sur un autre dépôt ou sur le Desktop.
+- SHA de référence demandé : `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a`.
+- Runs push exacts du SHA de référence : [CLI 48964800077](https://github.com/ABDELHADI2024/witflag-code/actions/runs/48964800077) et [type audit 48964800076](https://github.com/ABDELHADI2024/witflag-code/actions/runs/48964800076), tous deux `completed/success`.
+- Jobs exacts réinterrogés : typecheck `150602027102`, Linux `150602088497`, Windows `150602088695`, Chromium `150602088965`; chacun `success`. Les logs bruts ont été téléchargés dans cette exécution. Le log Chromium donne explicitement 1 test PASS, 0 FAIL, 0 SKIP. Les logs Linux/Windows confirment les étapes de doctor, terminal doctor, packaging, npm pack et upload d'artefact ; les avertissements de dépréciation restent présents. Les comptes de tests détaillés sont consignés dans le checkpoint antérieur, mais ces runs datent du 2026-12-12 et ne certifient pas le HEAD actuel.
+- Recherche exacte des workflows push pour le HEAD observé `70d7c73...` : aucun run retourné. Status checks combinés retournés : liste vide. CI sur le HEAD actuel : **NOT TESTED**.
+
+## Revue de code CLI ciblée
+
+- `apps/cli/src/restore.mjs` et `apps/cli/test/restore.test.mjs` relus. Le code exige une approbation explicite, contrôle les empreintes SHA-256 avant restauration, refuse les conflits de contenu courant, vérifie le fichier backup (type, inode/device, liens, taille) et passe par le remplacement contrôlé du workspace. Le test visible couvre absence d'approbation, conflit, backup altéré puis restauration valide. Couverture complémentaire et tests ignorés : NOT TESTED.
+- `apps/cli/src/sessions.mjs` et `apps/cli/test/sessions.test.mjs` relus. La persistance SQLite utilise une clé projet basée sur realpath, une migration de schéma, validation du fournisseur/modèle/historique, révision optimiste anti-écrasement et import explicite de sessions legacy. Les tests visibles couvrent réouverture, mismatch provider, DB invalide, fournisseurs, migration, isolation de projets et stale writers. Revue sécurité exhaustive du chemin DB, permissions au repos, crash recovery et recette multi-processus : NOT TESTED.
+- `apps/cli/package.json` confirme version `0.1.2` et `private: true`. Le registre npm public reste `0.1.1` selon la consultation publique de ce jour. Écart de publication non résolu ; ne pas publier.
+- `.github/workflows/witflag-cli.yml` utilise une matrice Ubuntu/Windows et déclenche tests, doctor, packaging, installation, smoke Windows/ConPTY et Chromium. Sa concurrence est `cancel-in-progress: true` : risque d'annulation d'un run antérieur sur la même ref, à traiter après vérification du comportement voulu. Actions checkout/setup-node/upload-artifact v4 émettent un avertissement Node 20 forcé vers Node 24 dans les logs ; mise à niveau/validation nécessaire.
+- `.github/workflows/witflag-cli-publish.yml` est bien désactivé pour publication : seul `workflow_dispatch`, job `if: false`, permissions `contents: read`. Aucun secret consulté ou modifié, aucune publication déclenchée.
+
+## État de certification — aucune extrapolation
+
+| Domaine | Observation de code | Certification restante |
+|---|---|---|
+| PRO-04-E restauration | Module et test présents ; runs historiques Windows/Linux verts | Tests ignorés, nouveaux runs sur HEAD et recette complète : NOT TESTED |
+| PRO-04-F/G/H/I GitHub | Aucun critère normatif ni rapport détaillé retrouvé par les recherches ciblées | NOT TESTED |
+| PRO-06 sessions | SQLite, migration, isolation projet, stale-writer présents | Permissions/crypto au repos, crash et concurrence réelle : NOT TESTED |
+| PRO-07 distribution | Packaging CI présent ; publication volontairement désactivée | Version, contenu, licence, provenance et install propre actuelle : NOT TESTED |
+| PRO-08 API/ACP | Aucun contrat PRO-08 vérifiable retrouvé dans cette lecture ciblée | NOT TESTED |
+| PRO-01/02/03/05 | Pas de matrice complète exigence→code→test→preuve obtenue | NOT TESTED |
+| Sécurité P0 finale | Contrôles ciblés présents, mais audit indépendant incomplet | NOT TESTED |
+
+## Blocages et suite
+
+1. Administrateur du dépôt requis pour protéger `main` (PR obligatoire, checks requis, revue, interdiction force-push/suppression). Le rapport précédent indique HTTP 403 sur l'endpoint administratif ; aucun contournement n'est tenté.
+2. Réconcilier `0.1.2/private:true` du workspace CLI et `0.1.1` du registre avant toute distribution ; vérifier licence, tarball et provenance.
+3. Produire les contrats PRO-04-F/G/H/I et PRO-08 depuis les documents normatifs du dépôt, puis matrice traçable avec tests réellement exécutés.
+4. Compléter les tests restauration/session (cas filesystem adversarial, multi-processus, crash, chemins Windows), puis déclencher CI Windows/Linux sur un SHA de code et lire tous les logs.
+5. Corriger la politique de concurrence CI et les versions d'actions Node 24 dans un changement séparé, après validation des versions compatibles.
+
+Aucun fichier applicatif n'a été modifié dans cette session : aucun échec n'a été trouvé dans les runs de référence et les critères PRO incomplets ne peuvent pas être implémentés honnêtement sans leurs contrats. Cette session ajoute une revue de code et une traçabilité vérifiable. Aucun nouveau test n'a été exécuté. Release stable : **NO GO**. macOS reste reporté.
