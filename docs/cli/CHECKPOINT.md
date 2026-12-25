@@ -351,3 +351,41 @@ Aucun fichier applicatif n'a été modifié dans cette session : aucun échec n'
 5. Demander à un administrateur autorisé de protéger `main` (PR, checks requis, revue, interdiction force-push/suppression).
 
 Aucune fonctionnalité applicative PRO n'a été déclarée terminée dans cette exécution. Aucun PASS non exécuté n'est revendiqué.
+
+
+# Reprise autonome — 2026-12-25 19:06 UTC
+
+## HEAD et vérification de la nouvelle CI
+
+- Dépôt : `ABDELHADI2024/witflag-code`, branche `main` uniquement.
+- HEAD vérifié juste avant cette mise à jour : `e388f42bc6bfb0495f3ead866510c448f36e4ecf`. Son parent applicatif/documentaire immédiat est le commit CI `cc2614d2de112ec86b1806737077f200af941bee`.
+- Run [51826591511](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51826591511) : événement push, head SHA exact `cc2614d2de112ec86b1806737077f200af941bee`, terminé `completed / success` le 2026-12-25 à 18:08:39 UTC.
+- Jobs et logs bruts relus :
+  - Linux `160225491668` : 221 tests, 216 pass, 0 fail, 5 skipped. Packaging, npm pack, installation globale et artefact effectués.
+  - Windows `160225492082` : 221 tests, 216 pass, 0 fail, 5 skipped. Smoke install Windows, ConPTY (sélecteur provider, saisie masquée, DPAPI, découverte modèle, /exit) et test DPAPI jetable : 1/1 pass pour ce dernier.
+  - Chromium `160225491989` : 1 test, 1 pass, 0 fail, 0 skipped.
+- Artefacts de prévisualisation, rétention 7 jours : Linux ID `17864661572`, Windows ID `17864865378`. Ce ne sont pas des releases publiques.
+- Avertissements observés dans les logs : actions checkout/setup-node/upload-artifact encore ciblées Node 20 (exécutées sous Node 24 par le runner), `punycode` déprécié et avertissement de sécurité sur `url.parse()` dans la chaîne de dépendances. Aucun échec n'est causé par ces avertissements dans ce run ; la mise à niveau des actions et dépendances reste à traiter.
+- Le workflow CLI ne déclenche pas sur les seuls changements `docs/cli/**`. Aucun run push ni pull_request n'est associé au HEAD documentaire `e388f42...` ; le dernier code exécutable couvert ici est donc `cc2614d...`. Ne pas présenter le succès de ce run comme validation du commit documentaire ultérieur.
+
+## Revue source ciblée
+
+- `apps/cli/src/restore.mjs` : exige approbation explicite, métadonnées SHA-256, backup régulier à lien unique et taille plafonnée, contrôle d'inode/device après ouverture, décodage UTF-8 strict, détection de conflit sur le contenu courant et remplacement via le mécanisme workspace. Le test complet de résistance aux courses filesystem et aux interruptions de processus reste NOT TESTED.
+- `apps/cli/src/sessions.mjs` : base SQLite, migration v1, séparation par chemin réel du projet, contrôle provider/model, limite historique et taille, mise à jour conditionnelle par revision. Les tests CI couvrent migration répétée, import explicite, projets homonymes et écrivains périmés. Tests multi-processus/crash recovery et audit de confidentialité des métadonnées restent NOT TESTED.
+- `apps/cli/src/github.mjs` : token env-first, validation stricte, requêtes REST avec redirections refusées, timeout, réponse bornée, erreurs sans echo du corps, lecture PR et commentaire authentifié. PRO-04-F/G/H/I n'est pas certifié par le seul test unitaire de ce module ; permissions minimales, pagination exhaustive, rate-limit, recette réelle et parcours GitHub complet restent NOT TESTED.
+- `apps/cli/package.json` : version source 0.1.2 et `private: true`. La fiche npm publique consultée le 2026-12-25 affiche encore 0.1.1. Aucun paquet 0.1.2 publié ni provenance associée n'est démontré. Publication stable reste bloquée.
+- L'objet branche GitHub renvoie `protected=false`, `protection.enabled=false`, enforcement des checks `off`. Le connecteur GitHub disponible dans cette exécution expose la lecture de ces paramètres, mais aucun outil d'écriture de protection de branche. Aucun changement administratif n'a été tenté.
+
+## Statut honnête et suite
+
+- PRO-04-E : suite de tests restauration présente et incluse dans 216 PASS sur chaque OS ; certification complète reste ouverte (5 skipped, résistance crash/race NOT TESTED).
+- PRO-04-F/G/H/I : NOT TESTED pour la clôture complète.
+- PRO-06 sessions : tests migration/isolation/révision passent dans les 216 tests ; certification sécurité et recette exhaustive NOT TESTED.
+- PRO-07 distribution : artefacts CI Windows/Linux produits ; publication npm, provenance, licence, paquet exact et installation indépendante finale NOT TESTED.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : aucune matrice exhaustive exigences→code→tests→SHA validée ici ; NOT TESTED.
+- Sécurité P0 finale, licence et recette réelle utilisateur : NOT TESTED.
+- Windows/Linux prioritaires ; macOS reporté. Aucun ancien dépôt ni Desktop modifié. Aucun secret publié. Aucun paquet ou tag stable créé.
+- V1.0 stable : **NO GO**.
+
+Prochaine séquence : établir la matrice PRO détaillée, compléter les tests de restauration filesystem/crash et sessions concurrence/crash, puis certifier les opérations GitHub et API/ACP avec preuves sur SHA exact. Réconcilier version npm et licence avant toute activation de publication. Protéger `main` avec un administrateur via les réglages GitHub, car la branche est actuellement non protégée.
