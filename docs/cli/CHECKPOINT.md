@@ -183,3 +183,48 @@ supprimés après publication. Clone `T:` BLOCKED côté git (AirLiveDrive).
 recette passent en réel (modèle `nvidia/nemotron-3.5-bolt-e4b`,
 clé du coffre, diff et test démo verts au rapport LOT-03).
 PR prête à relire ; merge uniquement sur instruction explicite.
+
+# Checkpoint d'exécution — 2026-12-25 (audit GitHub indépendant)
+
+## HEAD et périmètre
+
+- Dépôt : `ABDELHADI2024/witflag-code`, branche exclusivement `main`.
+- HEAD observé avant écriture : `fff61484175e0122f7892e18e8cf22db677b7598` (parent `8db93815dcb33eae01241860881ce16d0c257b95`).
+- Branche `main` déclarée non protégée par l'API GitHub (`protected=false`, protection désactivée). C'est un risque de gouvernance : aucune règle de protection/revue obligatoire n'a été démontrée. Aucune modification de permissions n'a été tentée.
+- Aucun workflow `push` n'est associé au HEAD `fff6148...` dans la recherche exacte. Cela est cohérent avec un commit ne touchant que `docs/cli`, hors filtres `paths` du workflow CLI.
+
+## Vérification exacte du SHA fee7ad1
+
+- CLI run [48964800077](https://github.com/ABDELHADI2024/witflag-code/actions/runs/48964800077) : `completed / success`, head SHA exact `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a`.
+- Type audit run [48964800076](https://github.com/ABDELHADI2024/witflag-code/actions/runs/48964800076) : `completed / success`, même head SHA.
+- Jobs consultés et logs bruts téléchargés : typecheck `150602027102`, Linux `150602088497`, Windows `150602088695`, Chromium `150602088965`. Les étapes visibles de typecheck, tests CLI, doctor, terminal doctor, packaging, npm pack, installation globale, commandes CLI, smoke Windows/ConPTY et test Chromium se terminent sans échec dans ces jobs.
+- Chromium : 1/1 PASS. Les cinq tests CLI ignorés par plateforme restent non exécutés / NOT TESTED, pas PASS.
+- Les logs contiennent des avertissements de dépendances dépréciées (notamment glob 7, inflight, rimraf 2, punycode/url.parse) et un avertissement de compatibilité des actions GitHub Node 20. Ce sont des travaux de maintenance/dépendances à traiter et à vérifier, pas des échecs CI observés.
+
+## Contradiction de distribution à résoudre avant release
+
+- Le manifeste du dépôt `apps/cli/package.json` au HEAD courant indique `0.1.2` et `private: true`.
+- La page publique npm consultée le 2026-12-25 indique `@witflag/cli 0.1.1` comme version publiée.
+- Cette différence n'est pas une preuve d'une publication 0.1.2 ; elle doit être réconciliée (tag, tarball, provenance, contenu publié et décision explicite sur le caractère privé) avant toute nouvelle publication. Aucun tag/release stable n'a été créé.
+
+## Inventaire fonctionnel fondé sur les sources présentes
+
+| Domaine | Présence source/test constatée | Certification de l'ensemble |
+|---|---|---|
+| Restauration CLI | `restore.mjs`, `restore.test.mjs`, CI fee7ad1 | Partielle : tests ignorés et recette complète non certifiés |
+| GitHub CLI | `github.mjs`, `github.test.mjs` : lecture PR, commentaire avec token, validation et erreurs génériques | Partielle : F/G/H/I et recette réelle NOT TESTED |
+| Sessions CLI | `sessions.mjs`, `sessions.test.mjs` : SQLite, migration, séparation projet, révision anti-écrasement | Partielle : sécurité stockage, recovery et parcours réel NOT TESTED |
+| Distribution | workflow de packaging et smoke install présents | Partielle : publication publique / provenance / licence / machine propre NOT TESTED |
+| API/ACP | Aucun contrat de certification PRO-08 vérifié durant cette session | NOT TESTED |
+| PRO-01/02/03/05 | rapports historiques et code présents, mais aucune matrice exhaustive de critères→tests→preuves validée ici | NOT TESTED |
+| Sécurité P0 | rapport LOT-05 historique décrit 4 corrections P0 et contrôles ciblés | Audit courant indépendant et clôture complète NOT TESTED |
+
+## Décision et suite
+
+1. P0 gouvernance : faire protéger `main` (PR obligatoire, checks requis, interdiction force-push/suppression) par un administrateur autorisé ; ne pas contourner les permissions.
+2. P0 distribution : résoudre le décalage npm 0.1.1 / manifeste 0.1.2-private, vérifier provenance et contenu exact du paquet avant toute publication.
+3. Établir une matrice normative PRO-01..08 : chaque exigence, implémentation, test automatisé, preuve CI SHA exact, recette réelle et statut. Marquer NOT TESTED en l'absence d'exécution.
+4. Ajouter des runs dédiés sur le HEAD de code après les prochains changements applicatifs ; ne pas confondre les résultats de fee7ad1 avec la preuve du HEAD actuel.
+5. Continuer Windows/Linux ; macOS reporté selon le périmètre demandé.
+
+Aucun code applicatif ni test n'a été modifié dans cette exécution. Aucun correctif n'a été inventé car les workflows demandés sont verts. Aucun release stable : **NO GO**.
