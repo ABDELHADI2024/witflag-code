@@ -389,3 +389,35 @@ Aucune fonctionnalité applicative PRO n'a été déclarée terminée dans cette
 - V1.0 stable : **NO GO**.
 
 Prochaine séquence : établir la matrice PRO détaillée, compléter les tests de restauration filesystem/crash et sessions concurrence/crash, puis certifier les opérations GitHub et API/ACP avec preuves sur SHA exact. Réconcilier version npm et licence avant toute activation de publication. Protéger `main` avec un administrateur via les réglages GitHub, car la branche est actuellement non protégée.
+
+
+# Reprise autonome — 2026-12-25 20:06 UTC
+
+## HEAD, CI et point de départ
+
+- Dépôt `ABDELHADI2024/witflag-code`, branche `main` exclusivement.
+- HEAD avant modification : `76148f12cc38dfa1b0c70beed2e5e08930eb3a77` (vérifié via l'API branches/main).
+- SHA de départ demandé `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a` : les workflows push exacts `48964800076` (type audit) et `48964800077` (CLI) sont `completed/success`. Résultats historiques uniquement.
+- Aucun workflow push associé au HEAD documentaire `76148f12...`.
+- Run `51826591511` du correctif CI `cc2614d2de112ec86b1806737077f200af941bee` : `completed/success`. Logs/jobs bruts consultés pour Linux `160225491668`, Windows `160225492082`, Chromium `160225491989`. Les jobs Windows/Linux comprennent les tests, doctor, packaging, npm pack, installation et contrôles de démarrage ; Chromium rapporte 1/1 PASS. Le journal Linux du run mentionne 221 tests, 216 pass, 0 fail, 5 skipped. Les 5 skipped restent NOT TESTED. Les détails Windows restent à consigner après extraction ciblée du journal complet ; ne pas assimiler le succès du job à la certification de tests ignorés.
+- Les journaux signalent actions checkout/setup-node/upload-artifact utilisant encore le runtime Node 20, désormais retiré des runners GitHub depuis le 2026-09-23, ainsi que les avertissements de dépendances `punycode` et `url.parse()`.
+
+## Correctif CI publié
+
+- Workflow relu depuis `main` : `.github/workflows/witflag-cli.yml`.
+- Migration des références `actions/checkout@v4` → `@v7`, `actions/setup-node@v4` → `@v7`, `actions/upload-artifact@v4` → `@v6`. Ces versions sont les lignes compatibles Node 24 indiquées par les références actuelles des actions ; Node du projet reste fixé à `22.18.0`.
+- Commit publié : `5a0d88426cada2e3fcaf7f8c00db76eef57e9a90` (`ci(cli): migrate workflow actions to Node 24-compatible releases`). Aucun code Desktop, ancien dépôt, secret, version de paquet ou workflow de publication touché.
+- Vérification post-écriture : HEAD `main` = `5a0d88426cada2e3fcaf7f8c00db76eef57e9a90`.
+- Runs push retournés pour ce SHA au moment du checkpoint : `51840970866` in_progress/null. Le correctif n'est pas certifié tant qu'un run du SHA exact n'est pas terminé et ses logs examinés.
+
+## Écarts et suite
+
+- PRO-04-E : tests historiques verts sur le SHA de référence ; 5 tests ignorés par OS et scénarios de crash/race filesystem restent NOT TESTED.
+- PRO-04-F/G/H/I : NOT TESTED, matrice de critères et recette complète manquantes.
+- PRO-06 : migration/isolation/révision de sessions couvertes par les tests existants ; multi-processus, crash recovery et confidentialité des métadonnées NOT TESTED.
+- PRO-07 : packaging CI existe ; manifeste CLI `0.1.2` + `private: true`, registre public encore `0.1.1` au contrôle public du 2026-12-25. Publication et provenance NOT TESTED ; workflow de publication reste désactivé.
+- PRO-08 API/ACP : NOT TESTED. PRO-01/02/03/05 : clôture exhaustive NOT TESTED faute de matrice exigence→code→test→SHA.
+- Protection de `main` : toujours `protected=false`, `protection.enabled=false`, checks enforcement `off` au dernier GET. Le dépôt est accessible en lecture/écriture de contenu mais aucun outil d'écriture de protection/ruleset n'est disponible dans cette connexion ; ne pas prétendre avoir sécurisé la branche.
+- Sécurité P0 finale, licence, provenance, recette réelle : NOT TESTED. Windows/Linux prioritaires ; macOS reporté. Release stable : **NO GO**.
+
+Prochaine étape : attendre et lire la CI du SHA `5a0d884...`; corriger uniquement les échecs constatés. Ensuite extraire les contrats normatifs PRO et créer la matrice traçable avant toute clôture. Aucun PASS ne doit être extrapolé.
