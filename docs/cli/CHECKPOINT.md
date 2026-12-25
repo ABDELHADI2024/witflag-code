@@ -421,3 +421,57 @@ Prochaine séquence : établir la matrice PRO détaillée, compléter les tests 
 - Sécurité P0 finale, licence, provenance, recette réelle : NOT TESTED. Windows/Linux prioritaires ; macOS reporté. Release stable : **NO GO**.
 
 Prochaine étape : attendre et lire la CI du SHA `5a0d884...`; corriger uniquement les échecs constatés. Ensuite extraire les contrats normatifs PRO et créer la matrice traçable avant toute clôture. Aucun PASS ne doit être extrapolé.
+
+
+# Reprise autonome — 2026-12-25 21:05 UTC
+
+## État réel repris depuis GitHub
+
+- Dépôt : `ABDELHADI2024/witflag-code`, branche `main` exclusivement.
+- HEAD vérifié avant cette mise à jour : `20d445726a565849258819574d912c2e0eb717fd`.
+- Historique immédiat : `20d4457` (checkpoint), parent `5a0d884` (migration actions Node 24), parent `76148f1`, puis `e388f42`.
+- SHA de départ demandé `fee7ad110776f5d5414c8a0d1c40b5e386c99b9a) : runs push exacts `48964800076` (type audit) et `48964800077` (CLI), tous deux completed/success. Résultats historiques, non assimilés à la CI du HEAD actuel.
+
+## CI du correctif Node 24 — vérification finale
+
+- SHA exact testé : `5a0d88426cada2e3fcaf7f8c00db76eef57e9a90`.
+- Run push `51840970866` : completed/success. Jobs récupérés et logs bruts relus :
+  - Linux `160271401849` : job success ; TAP rapporte 221 tests, 5 skipped, donc les skipped restent NOT TESTED. Doctor, terminal doctor, packaging, npm pack, installation et upload d'artefact exécutés.
+  - Windows `160271402228` : job success ; TAP rapporte 221 tests, 5 skipped. Smoke install, ConPTY (sélecteur provider, saisie masquée, DPAPI, découverte de modèle, /exit) exécuté ; test DPAPI jetable : 1 pass, 0 fail, 0 skipped. Packaging, npm pack, installation et artefact exécutés.
+  - Chromium `160271402222` : job success ; test browser 1 pass, 0 fail, 0 skipped.
+- Artefacts CI temporaires : Linux ID `17870590184`, Windows ID `17870470272`. Rétention définie à 7 jours ; ne sont pas des releases.
+- Warnings persistants des dépendances npm : `rimraf@2.6.3`, `inflight@1.0.6`, `lodash.isequal@4.5.0`, `glob@7.2.3` (versions signalées obsolètes/vulnérabilités publiques), `boolean@3.2.0`. Aucun échec du run n'est causé par ces warnings ; audit et mise à niveau transitive non exécutés ici.
+- Le workflow actuel utilise checkout@v7, setup-node@v7 et upload-artifact@v6 ; Node du projet reste 22.18.0. Le run exact confirme que ces changements de workflow fonctionnent sur Linux/Windows/Chromium.
+
+## Revue fonctionnelle ciblée — GitHub PR
+
+- Source `apps/cli/src/github.mjs) et tests `apps/cli/test/github.test.mjs) relus au HEAD.
+- Constat de revue : `githubListPullRequests()` demande `per_page=100` mais ne suit pas la pagination REST. La liste peut donc être incomplète au-delà de 100 PR ouvertes. Ce point empêche de considérer la commande `github pr list` exhaustive (écart PRO-04-F/G/H/I).
+- Une tentative de publication du correctif et de ses tests via Git Data API a été bloquée par le garde-fou d'exécution avant confirmation d'écriture. Aucun code applicatif n'a été modifié dans cette session et aucun commit de correctif n'est revendiqué. Correctif proposé : pagination bornée à 10 pages de 100 éléments, validation du type/volume de chaque page, tests multi-pages, réponse malformée et limite de 1000 éléments. À reprendre avec une voie d'écriture GitHub autorisée.
+- Le client actuel borne chaque réponse à 1 MiB, refuse les redirections, applique timeout 15 s, masque les corps d'erreur et exige token pour le commentaire. Tests unitaires simulés existent ; recette live permissions/rate-limit/commentaire réel : NOT TESTED.
+
+## Autres états vérifiés
+
+- `apps/cli/src/sessions.mjs) : SQLite, migration, isolation par chemin réel, validation et contrôle de revision ; crash recovery et concurrence multi-processus : NOT TESTED.
+- `apps/cli/src/restore.mjs) : approbation explicite, empreintes SHA-256, lien unique, taille bornée, inode/device et conflit avant remplacement ; crash/race filesystem : NOT TESTED.
+- `apps/cli/package.json) : version 0.1.2, `private: true). La fiche publique npm consultée le 2026-12-25 affiche 0.1.1. Publication 0.1.2, provenance, licence paquet et clean install indépendant : NOT TESTED. Workflow de publication reste explicitement désactivé.
+- Protection de `main) : dernier état checkpointé `protected=false`, règles/checks non activés. L'accès GitHub actuel expose lecture du ruleset/protection mais pas d'action d'écriture admin ; aucune tentative de contournement.
+- PRO-04-E : restauration incluse dans les tests CLI verts du SHA de référence, mais 5 tests ignorés par OS et tests crash/race NOT TESTED.
+- PRO-04-F/G/H/I : NOT TESTED ; pagination GitHub observée incomplète, donc ne pas clôturer.
+- PRO-06 : tests de base migration/isolation/révision présents ; sécurité exhaustive/crash/multi-processus NOT TESTED.
+- PRO-07 : packaging CI Windows/Linux prouvé ; publication et provenance NOT TESTED.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : pas de matrice exhaustive exigence→code→test→SHA ; clôture NOT TESTED.
+- Sécurité P0 finale, licence et recette réelle : NOT TESTED. Windows/Linux prioritaires ; macOS reporté. Aucun ancien dépôt ni Desktop modifié, aucun secret publié, aucune release stable.
+
+## Suite prioritaire
+
+1. Corriger la pagination bornée de `githubListPullRequests` et ajouter tests multi-pages/limite/malformed response, puis exécuter CI sur SHA exact.
+2. Extraire les critères normatifs PRO-04-F/G/H/I et construire la matrice exigence→commande→code→test→SHA.
+3. Ajouter tests restauration crash/race et sessions crash/multi-processus.
+4. Établir le contrat API/ACP puis tests de protocole et de refus sécurisé.
+5. Auditer les dépendances transitives obsolètes sans lancer de mise à jour aveugle ; examiner lockfile, provenance et licences.
+6. Protéger `main` via un administrateur autorisé.
+7. Garder la publication npm et V1.0 stable bloquées jusqu'à validation sécurité, licence, provenance et recette réelle.
+
+Aucun PASS n'est extrapolé. V1.0 stable : **NO GO**.
