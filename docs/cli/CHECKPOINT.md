@@ -1030,3 +1030,40 @@ HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b429694845
 - Sécurité P0 finale et recette réelle : NOT TESTED. macOS reporté. V1.0 stable : NO GO.
 
 Prochaines tâches : vérifier la CI de `f6d5ae3...`; ajouter crash/reopen et multi-processus; compléter GitHub F/G/H/I; définir le contrat API/ACP; construire la matrice PRO-01/02/03/05; finaliser SBOM/licences/provenance avant toute publication.
+
+
+# Checkpoint d'exécution — 2026-12-26 18:06 UTC
+
+## HEAD et CI exacte
+- Dépôt : `ABDELHADI2024/witflag-code`, branche `main` exclusivement.
+- HEAD documentaire vérifié avant cette mise à jour : `dc7fe15521f5606ccce68ce36c30f9aba3e415c0` (commit `docs(cli): record restore cancellation test and verified CI`).
+- Commit applicatif testé : `f6d5ae3ae625dd6350ff0de2ee9c3a7f548de282`.
+- WITFLAG CLI run [51980048636](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51980048636) : completed / success. Jobs Linux `160714185779`, Windows `160714185897`, browser-live `160714185433`.
+- Type audit run [51980048674](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51980048674) : completed / success. Job typecheck `160714185483`.
+- Logs bruts relus : Linux 233 tests, 228 PASS, 0 FAIL, 5 SKIPPED; Windows 233 tests, 228 PASS, 0 FAIL, 5 SKIPPED. Test de restauration d'annulation pré-signalée : PASS sur les deux OS. Test symlink/hardlink/backup >1 MiB : PASS sur les deux OS. Chromium job SUCCESS. TypeScript `tsc --project tsconfig.cli.json` SUCCESS. Packaging, npm pack, archive/checksum, installation globale et smoke commands SUCCESS sur les deux OS. Windows ConPTY et DPAPI disposable-runner SUCCESS. Les étapes Windows spécifiques sont SKIPPED sur Linux, sans les compter comme PASS.
+
+## Audit indépendant de code (lecture seule)
+- `restore.mjs` : approbation explicite, validation des métadonnées/hash, vérification lstat/isFile/nlink/taille, comparaison inode/device après open, UTF-8 strict, hash backup, contrôle AbortSignal avant délégation au remplacement. Pas de test d'arrêt brutal au milieu du rename ni de concurrence restore/replace multi-processus.
+- `replace.mjs` : backup et temp créés en exclusif, écriture + fsync, vérification du fichier et de son inode avant rename, vérification du contenu après rename, nettoyage du temp en finally. Le backup est conservé si la vérification post-rename échoue. Crash recovery après arrêt brutal reste NOT TESTED.
+- `sessions.mjs` : SQLite, migration v1→v2, séparation projet, limites JSON 4 MB avant parse, validation de métadonnées, révision optimiste anti-écrasement. Le test existant couvre stale writer entre deux connexions dans un même processus ; crash process et contention réelle multi-processus restent NOT TESTED.
+- `github.mjs` : GET statut/PR, liste paginée bornée à 10 pages, vue PR, commentaire POST. Redirect refusé, timeout 15 s, corps réponse limité à 1 MiB, token non renvoyé, erreurs génériques, write refusé sans token. Reviews, checks, merge, permissions live, rate-limit/backoff et idempotence restent partiels/NOT TESTED.
+- Aucun fichier API/ACP dédié ni contrat `docs/cli/PRO-08-API-ACP.md` n'a été trouvé aux chemins inspectés : PRO-08 reste NOT TESTED, aucune implémentation revendiquée.
+- `apps/cli/package.json` reste version `0.1.2`, `private:true`. Recherche npm du 2026-12-26 : version publique `@witflag/cli` 0.1.1. Décalage à réconcilier ; aucune publication.
+
+## Écarts
+- PRO-04-E tests existants : CI Windows/Linux verte sur SHA applicatif f6d5ae3 ; crash après rename et races adversariales NOT TESTED.
+- PRO-04-F/G/H/I : partiel ; permissions réelles, reviews/checks/merge et rate limits NOT TESTED.
+- PRO-06 : migration, corruption JSON/meta, limites et stale writer testés ; arrêt brutal et concurrence multi-processus NOT TESTED.
+- PRO-07 : packaging/install CI Windows/Linux validés sur f6d5ae3 ; SBOM, provenance, licence/redistribution et recette de publication NOT TESTED. Aucun publish/release.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : matrice exhaustive exigence→code→test→SHA/preuve non certifiée, NOT TESTED.
+- Protection administrative de main : non recontrôlée ici ; état précédent désactivé/non protégé. Pas de contournement.
+- Sécurité P0 finale et recette utilisateur réelle : NOT TESTED. macOS reporté. V1.0 stable : NO GO.
+
+## Suite
+1. Ajouter un harnais de crash recovery avec processus enfant tué à des points déterministes autour de backup/temp/rename, Windows et Linux.
+2. Ajouter un test multi-processus SQLite concurrent avec assertions de révision/absence de perte silencieuse.
+3. Étendre GitHub CLI selon les critères PRO-04-F/G/H/I approuvés : reviews/checks/merge/permissions/rate-limit, sans opération live destructive.
+4. Définir le contrat API/ACP depuis les exigences de référence avant d'implémenter ; aucune API ne doit être inventée.
+5. Établir la matrice PRO-01/02/03/05 et lier chaque ligne à un test et un SHA réellement exécuté.
+6. Réconcilier version npm/manifeste, licence, SBOM et provenance avant toute release.
