@@ -749,3 +749,16 @@ Aucun PASS n'est extrapolé. Les vérifications non exécutées restent NOT TEST
 - Les runs CLI 120/121 ont été annulés en attente après plusieurs pushes rapprochés ; éviter de répéter cette séquence. Le commit final du correctif moteur doit être le prochain run de référence.
 - HEAD applicatif observé après correction : `46c3fda70797caadb0f4960474c19a8352e0a03d`. Le checkpoint sera complété après lecture des logs finaux du run 123.
 - PRO-04-E : amélioration de la restauration vide implémentée ; NOT TESTED jusqu'au succès du run 123. Crash recovery et races restent NOT TESTED. Les autres chantiers PRO et les gates de release restent inchangés et ouverts.
+
+
+## Diagnostic CI et correction du moteur de remplacement — 2026-12-26 03:06 UTC
+- HEAD relu avant écriture : `376979ee7bc5cb565a8d74ef7e6e3f507924f3fc` sur `main`. Le parent du HEAD est le correctif applicatif `46c3fda70797caadb0f4960474c19a8352e0a03d`.
+- Run exact CLI `51881904235` terminé en FAILURE : Linux job `160402986586`, Windows job `160402986721`. Chromium job `160402986383` SUCCESS. Type audit exact `51881904314` SUCCESS. Logs bruts des deux jobs CLI récupérés.
+- Les deux OS échouent sur le même test `restore supports an empty post-edit file` avec `Expected exactly one match`. Le diagnostic corrige l'affirmation du checkpoint précédent : `prepareEdit` n'avait pas été réellement modifié dans `46c3fda`; le blob publié contenait encore la recherche de deuxième occurrence pour la chaîne vide.
+- Cause : JavaScript `indexOf("", 1)` trouve encore une occurrence vide à la fin d'une chaîne vide. La règle précédente rejetait donc le remplacement/restauration du fichier vide.
+- Correctif publié dans ce checkpoint : traiter explicitement `expected.length === 0` comme un cas valide uniquement lorsque le contenu source est lui-même vide ; continuer à refuser la chaîne attendue vide sur tout fichier non vide (ambiguïté), les absences de correspondance, les remplacements sans effet, les contenus NUL et les contenus dépassant 1 MiB.
+- Le test d'intégration CLI existant couvre fichier initial → contenu vide → restauration. La nouvelle logique n'est pas encore exécutée : CI du nouveau SHA à attendre.
+- LOT 1/CI Desktop partagée : run `51881904204` FAILURE avec 1 test sur 682 en échec ; l'extrait récupéré ne permet pas d'attribuer la cause sans lire la ligne `not ok` du log complet. Aucun fichier Desktop modifié. À examiner séparément ; ne pas élargir les changements Desktop.
+- Aucun PASS n'est déclaré pour le nouveau correctif avant CI. Les 5 tests CLI ignorés par OS restent NOT TESTED.
+- PRO-04-E demeure partiel : le défaut du cas vide est corrigé dans le code publié ; crash recovery, interruptions et races filesystem NOT TESTED. PRO-04-F/G/H/I, PRO-06, PRO-07, PRO-08, PRO-01/02/03/05 et sécurité P0 restent ouverts selon les sections précédentes.
+- Release stable interdite ; aucun publish npm, aucun secret, ancien dépôt ou fichier Desktop touché. macOS reporté.

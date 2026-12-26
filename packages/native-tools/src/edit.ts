@@ -7,7 +7,8 @@ export async function prepareEdit(registry:ToolRegistry,path:string,expected:str
  const before=await registry.call("native.read",{name:path},authorize,signal);
  if(typeof before!=="string")throw Error("Invalid source");
  const at=before.indexOf(expected);
- if(at<0||before.indexOf(expected,at+1)>=0)throw Error("Expected exactly one match");
+ const ambiguous=expected.length===0 ? before.length!==0 : before.indexOf(expected,at+1)>=0;
+ if(at<0||ambiguous)throw Error("Expected exactly one match");
  const after=before.slice(0,at)+replacement+before.slice(at+expected.length);
  if(Buffer.byteLength(after)>1048576||after.includes("\0")||after===before)throw Error("Invalid result");
  signal.throwIfAborted();
