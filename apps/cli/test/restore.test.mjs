@@ -20,3 +20,14 @@ test('restore requires approval and intact backup and current file',async()=>{
  assert.equal(await readFile(target,'utf8'),'before');
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('restore supports an empty post-edit file',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'witflag-restore-empty-'));
+ try{
+  const target=join(root,'empty.txt');await writeFile(target,'before');
+  const edit=await replaceWorkspaceFile(root,'empty.txt','before','',{approved:true});
+  assert.equal(await readFile(target,'utf8'),'');
+  await restoreWorkspaceFile(root,'empty.txt',basename(edit.backup),edit.beforeHash,edit.afterHash,{approved:true});
+  assert.equal(await readFile(target,'utf8'),'before');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
