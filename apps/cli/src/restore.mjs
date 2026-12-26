@@ -7,7 +7,7 @@ import {replaceWorkspaceFile} from './replace.mjs';
 const hash=s=>createHash('sha256').update(s).digest('hex');
 async function performWrite(workspace,name,backupName,beforeHash,afterHash,{approved=false,signal=AbortSignal.timeout(30000)}={}){
  if(!approved)throw Error('Explicit restore approval required');
- if(!/^\\.witflag-backup-[a-f0-9-]{36}$/.test(backupName)||![beforeHash,afterHash].every(h=>/^[a-f0-9]{64}$/.test(h)))throw Error('Invalid recovery metadata');
+ if(!/^\.\witflag-backup-[a-f0-9-]{36}$/.test(backupName)||![beforeHash,afterHash].every(h=>/^[a-f0-9]{64}$/.test(h)))throw Error('Invalid recovery metadata');
  const root=await realpath(workspace),tools=await workspaceTools(root);
  const current=await tools.read(name,signal);
  if(hash(current)!==afterHash)throw Error('Restore conflict');
