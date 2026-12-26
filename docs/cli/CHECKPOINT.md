@@ -680,3 +680,47 @@ Aucun PASS n'est extrapolé. Les vérifications non exécutées restent NOT TEST
 - PRO-04-E : tests de base verts, crash/race NOT TESTED. PRO-04-F/G/H/I : pagination/validation PR CI vertes, permissions live/rate-limit/matrice exhaustive NOT TESTED. PRO-06 partiel. PRO-07 packaging/installation CI prouvés, provenance/SBOM/licence/publication NOT TESTED. PRO-08 NOT TESTED. PRO-01/02/03/05 clôture exhaustive NOT TESTED. Sécurité P0 finale, licence et recette réelle NOT TESTED. Protection main non démontrée ; intervention admin autorisée requise. Windows/Linux prioritaires ; macOS reporté. V1.0 NO GO.
 - Suite : matrice normative PRO-01..08 ; tests restauration crash/race ; tests sessions multi-processus ; contrat ACP CLI avant implémentation ; audit ciblé dépendances/SBOM/licences/provenance ; réconciliation npm ; protection main par administrateur.
 - Aucun code applicatif ni test n'a été modifié dans cette session : aucun défaut reproductible non testé ne justifiait un changement fonctionnel sûr. Aucun secret, ancien dépôt, Desktop ou release stable touché.
+
+
+# Reprise autonome — 2026-12-26 02:06 UTC
+
+## HEAD et correctif de restauration
+- HEAD observé sur `main` avant checkpoint : `b4ec4e84f5e569540c039348ef531fba3b0552e2`.
+- Inspection du code au HEAD réel : `restore.mjs` refusait systématiquement de restaurer un fichier dont le contenu courant était vide (`if (!current.length)`), alors que `replaceWorkspaceFile` accepte un contenu attendu vide et que le SHA-256 d'une chaîne vide est défini. Cela bloquait la restauration après un remplacement valide par contenu vide.
+- Correctif final : suppression de cette restriction, sans retirer approbation, validation des métadonnées, hash, contrôle du backup ni contrôles de concurrence de `replaceWorkspaceFile`.
+- Régression ajoutée dans `apps/cli/test/restore.test.mjs` : crée un fichier, le remplace par chaîne vide, restaure depuis le backup et vérifie le contenu initial.
+- Commits applicatifs sur `main` :
+  - `6352116fce0d0e1ab94ab2a52d00f84446ef562d` — première suppression de la restriction.
+  - `67d20d41b61e0ea0230507f6bd9030a818bf9f12` — correction de l'échappement du nom de backup après inspection du fichier publié.
+  - `67f2ae09426414d582f66e4e60bd189c579b5ac6` — validation finale de l'expression du nom de backup.
+  - `b4ec4e84f5e569540c039348ef531fba3b0552e2` — test de régression pour restauration d'un fichier vide.
+- Le fichier final relu sur main conserve exactement la validation `/^\\.witflag-backup-[a-f0-9-]{36}$/` et le test ajouté est présent. Les commits intermédiaires ont été corrigés ; ne pas les considérer comme état final.
+
+## CI du nouveau code
+- Pour le commit final `b4ec4e84f5e569540c039348ef531fba3b0552e2`, workflows push exacts observés :
+  - CLI run [51881705026](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51881705026) : pending au contrôle.
+  - Type audit run [51881704988](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51881704988) : queued au contrôle.
+- Runs associés aux commits intermédiaires : `51881673051` et `51881672901` (commit 6352116), `51881687420` / `51881687439` (67d20d4), `51881698254` / `51881698257` (67f2ae0). Les runs CLI 120 et 121 ont été annulés alors qu'ils étaient en attente/queue après l'arrivée de commits suivants ; ce ne sont pas des échecs de test. La limite GitHub de concurrence garde un seul run en attente malgré `cancel-in-progress: false`. Le run final 122 reste celui à suivre ; ne pas attribuer de PASS avant sa fin.
+- Les modifications successives ont déclenché plusieurs runs et remplacé des runs en attente. C'est un coût CI évitable ; pour la suite, préparer les fichiers indépendants avant écriture et publier un seul commit groupé, puis attendre son run final.
+- Le code et le test du correctif final sont publiés ; résultat d'exécution du nouveau test : **NOT TESTED** tant que run 51881705026 n'est pas terminé.
+
+## Vérifications et écarts
+- Run antérieur exact du SHA `859dd1adc7b1e6af6edb89d0186a5865658b921b` : CLI [51861859406](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51861859406) et type audit [51861859422](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51861859422), completed/success. Jobs/logs Linux, Windows, Chromium et TypeScript relus ; 224 tests par OS, 219 pass, 0 fail, 5 skipped ; Chromium 1/1 ; tsc success. Les cinq skipped restent NOT TESTED.
+- Restauration de fichiers vides : correctif et test publiés, CI NOT TESTED.
+- Crash recovery et courses filesystem adversariales : NOT TESTED.
+- PRO-04-F/G/H/I : pagination/validation PR précédemment CI vertes ; permissions live, rate limits, commentaires live et matrice exhaustive NOT TESTED.
+- PRO-06 : migrations/isolation/révisions tests de base ; crash recovery et multi-processus NOT TESTED.
+- PRO-07 : packaging/install CI historique ; provenance, SBOM, licence tarball et publication NOT TESTED.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : matrice complète exigences→code→test→SHA et clôture exhaustive NOT TESTED.
+- npm consulté le 2026-12-26 : `@witflag/cli 0.1.1` public ; manifeste source `0.1.2`, `private: true`. Aucun publish/release.
+- Sécurité P0 finale et protection administrative de main : non certifiées. Windows/Linux prioritaires ; macOS reporté. V1.0 stable : **NO GO**.
+- Aucun ancien dépôt, Desktop, secret ou release stable touché.
+
+## Suite immédiate
+1. Attendre et lire tous les jobs/logs du run final 51881705026 et type audit 51881704988.
+2. Si échec, corriger à partir du log exact, en un commit groupé après vérification du HEAD.
+3. Ajouter tests restauration crash/interruption et multi-processus sessions.
+4. Établir la matrice normative PRO-01..08 ; spécifier ACP CLI avant implémentation.
+5. Auditer dépendances/SBOM/licences/provenance et résoudre le décalage npm avant toute publication.
+6. Faire activer la protection de main par un administrateur autorisé.
