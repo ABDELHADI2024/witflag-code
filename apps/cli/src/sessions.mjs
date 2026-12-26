@@ -16,12 +16,14 @@ export function openSessions(path,workspace){
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!Object.hasOwn(providerCatalog,provider)||!/^[A-Za-z0-9._:/-]{1,256}$/.test(model)||!Array.isArray(history)||history.length>126||history.length%2||history.some((m,i)=>!m||m.role!==(i%2?'assistant':'user')||typeof m.content!=='string')||Buffer.byteLength(JSON.stringify(history))>4000000)throw Error('Invalid session');
  };
  const parseStoredJson=(value,kind)=>{
+  // Bound persisted input before JSON.parse to prevent oversized corrupt rows
+  // from forcing an unbounded allocation before structural validation.
+  if(typeof value!=='string'||Buffer.byteLength(value)>4000000)throw Error('Invalid session '+kind);
   try{return JSON.parse(value);}catch{throw Error('Invalid session '+kind);}
  };
  const parseMeta=(value)=>{
   const meta=parseStoredJson(value,'metadata');
   if(!meta||typeof meta!=='object'||Array.isArray(meta))throw Error('Invalid session metadata');
-  if(Buffer.byteLength(JSON.stringify(meta))>4000000)throw Error('Invalid session metadata');
   return meta;
  };
  const list=()=>db.prepare('SELECT id,provider,model FROM cli_sessions WHERE project=? ORDER BY id').all(project).map(r=>({...r}));
@@ -37,8 +39,9 @@ export function openSessions(path,workspace){
  // A single SQLite statement commits the transcript and its checkpoint together.
  function write(id,provider,model,history,meta,revision){
    validate(id,provider,model,history);
+   if(!meta||typeof meta!=='object'||Array.isArray(meta))throw Error('Invalid session metadata');
    const data=JSON.stringify(meta);
-   if(Buffer.byteLength(data)>4000000)throw Error('Session metadata too large');
+   if(Buffer.byteLength(data)>4000000)throw Error('Invalid session metadata');
    const result=revision===0
      ? db.prepare('INSERT INTO cli_sessions(project,id,provider,model,history,meta) VALUES(?,?,?,?,?,?) ON CONFLICT(project,id) DO NOTHING')
        .run(project,id,provider,model,JSON.stringify(history),data)

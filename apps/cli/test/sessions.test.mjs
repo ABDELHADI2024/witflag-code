@@ -147,3 +147,20 @@ test('persisted history must remain a bounded alternating conversation',async()=
   }
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
+
+test('session writes reject non-object and oversized metadata before persistence',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'wit-session-write-meta-')),path=join(root,'chat.db');
+ let store;
+ try{
+  store=openSessions(path);
+  const session=store.bind('write-meta','openai','model');
+  session.load();
+  const history=[{role:'user',content:'hello'},{role:'assistant',content:'world'}];
+  for(const meta of [null,'secret-like-value',42,[],{payload:'x'.repeat(4_000_001)}]){
+   assert.throws(()=>session.save(history,meta),{message:'Invalid session metadata'});
+  }
+  session.save(history,{safe:true});
+  assert.deepEqual(session.load(),history);
+  assert.deepEqual(session.meta,{safe:true});
+ }finally{store?.close();await rm(root,{recursive:true,force:true});}
+});
