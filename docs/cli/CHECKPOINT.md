@@ -1102,3 +1102,38 @@ Prochaines tâches : vérifier la CI de `f6d5ae3...`; ajouter crash/reopen et mu
 - Relecture du test publié sur `76f2b8617bf815ebb38d00bc73eb66da69ec0e9f` avant fin de CI : le chemin du module enfant dépendait du répertoire courant npm workspace. Pour éviter une résolution incorrecte depuis `apps/cli`, le test utilise maintenant une URL relative au fichier de test (`new URL('../src/sessions.mjs', import.meta.url)`).
 - Correctif publié sur `main` : `064c2d86009ef59afcac4c37c912e3d844020dc2`. Le run du SHA précédent `76f2b861...` est distinct et ne valide pas le correctif.
 - CI du SHA corrigé : **NOT TESTED / en attente de découverte et d'exécution** à l'heure de cette entrée. Vérifier ses jobs et logs exacts avant tout PASS.
+
+
+# Reprise autonome — 2026-12-26 20:06 UTC
+
+## HEAD et CI exacte
+- Dépôt : `ABDELHADI2024/witflag-code`, branche exclusivement `main`.
+- HEAD documentaire contrôlé avant écriture : `1725dbda5e088fcd38a43307919b598df40d6d5d`.
+- SHA applicatif vérifié : `064c2d86009ef59afcac4c37c912e3d844020dc2`. La CI push exacte est terminée : CLI run [51994596203](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51994596203) SUCCESS ; type audit run [51994596150](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51994596150) SUCCESS.
+- Jobs CLI : Linux `160760699881`, Windows `160760700209`, browser-live `160760700220`. Logs bruts téléchargés et relus.
+- Linux : 234 tests, 229 PASS, 0 FAIL, 5 SKIPPED. Windows : 234 tests, 229 PASS, 0 FAIL, 5 SKIPPED. Le nouveau test inter-processus stale-session writer est inclus dans le total et PASS sur les deux runners. Chromium : 1 PASS, 0 FAIL. TypeScript typecheck : SUCCESS.
+- Packaging, npm pack, installation globale et smoke commands terminés avec succès sur les deux OS. Windows npm shims, ConPTY et DPAPI : SUCCESS. Les étapes Windows-only sont SKIPPED sur Linux, non comptées comme PASS.
+- Aucun échec CI sur le SHA applicatif corrigé. Le commit documentaire `1725dbd` n'a pas de run push retourné, cohérent avec le périmètre docs-only.
+
+## Audit indépendant et limites
+- Le test PRO-06 vérifie désormais deux processus Node distincts partageant la même base : le writer enfant tente d'enregistrer un snapshot après une révision plus récente du parent ; la révision optimiste rejette l'écriture périmée. Cette régression est validée en CI Windows/Linux sur `064c2d8`.
+- Le client GitHub actuel reste limité à status, liste/lecture PR et commentaire. Les opérations reviews, checks, merge, autorisations live, rate-limit/backoff et idempotence ne sont pas implémentées/certifiées dans les fichiers inspectés. Les recherches de code pour les critères PRO-04-F/G/H/I et PRO-08 API/ACP n'ont retourné aucun document de contrat correspondant ; ne pas inventer leur comportement métier.
+- `apps/cli/package.json` reste `0.1.2`, `private:true`. Le registre public npm interrogé le 2026-12-26 expose toujours `@witflag/cli 0.1.1`. Pas de publication ni release.
+
+## Écarts inchangés
+- PRO-04-E : restauration nominale, refus backups symlink/hardlink/oversize et annulation pré-signalée validés sur anciens SHA ; crash pendant/après remplacement atomique et concurrence restore/replace NOT TESTED.
+- PRO-04-F/G/H/I : partiel ; reviews/checks/merge, permissions live, rate-limit/backoff et idempotence NOT TESTED.
+- PRO-06 : migrations, validation/corruption JSON et stale-writer inter-processus désormais CI validés ; crash recovery SQLite et contention/transactions sous forte concurrence NOT TESTED.
+- PRO-07 : packaging/install Windows/Linux CI validés ; SBOM, licence/redistribution, provenance npm et recette de distribution réelle NOT TESTED.
+- PRO-08 API/ACP : NOT TESTED ; contrat à retrouver dans les exigences de référence avant toute implémentation.
+- PRO-01/02/03/05 : matrice exhaustive exigence→code→test→SHA/preuve non certifiée, NOT TESTED.
+- Protection administrative de `main` : non vérifiée dans cette session ; aucun changement de permissions ni contournement.
+- Sécurité P0 finale et recette utilisateur réelle : NOT TESTED. macOS reporté. V1.0 stable : NO GO.
+
+## Suite prioritaire
+1. Ajouter un harnais de crash recovery restauration avec processus enfant interrompu à des points déterministes avant/après création backup/temp et rename ; exécuter Windows/Linux.
+2. Tester contention SQLite multi-processus, redémarrage et absence de perte silencieuse.
+3. Retrouver les critères de référence PRO-04-F/G/H/I et implémenter uniquement les opérations spécifiées, avec tests mockés et permissions minimales.
+4. Retrouver le contrat PRO-08 API/ACP ; définir authentification, lifecycle, erreurs et compatibilité avant code.
+5. Construire la matrice PRO-01/02/03/05 exigence→implémentation→test→run/SHA.
+6. Finaliser SBOM, licence, provenance, gouvernance de main et recette réelle avant toute release stable.
