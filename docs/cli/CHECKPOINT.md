@@ -967,3 +967,38 @@ HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b429694845
 4. Définir le contrat PRO-08 API/ACP avant implémentation.
 5. Construire la matrice PRO-01/02/03/05 et lier chaque exigence à un test réellement exécuté.
 6. Réconcilier npm 0.1.1 / manifeste 0.1.2-private ; SBOM, licence et provenance avant toute publication.
+
+
+# Checkpoint d'exécution — 2026-12-26 16:06 UTC
+
+## Reprise et preuve CI exacte
+- Dépôt : `ABDELHADI2024/witflag-code`, branche `main`.
+- HEAD repris : `9d4a783c579708dec1e91aaaf00d3803a9de8a6f`; HEAD publié ensuite : `c90570896c22f208651596f147f9b1a770da73a9`.
+- CI du SHA `9d4a783` : CLI run [51965664376](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51965664376) SUCCESS ; Type audit [51965664479](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51965664479) SUCCESS.
+- Jobs CLI : Ubuntu `160668726281`, Windows `160668726554`, Browser `160668726518`; TypeScript `160668726920`.
+- Logs CLI : 231 tests, 226 PASS, 0 FAIL, 5 SKIPPED sur le runner Linux; tests restauration #187-188 PASS; sessions #192-199 PASS; Browser Chromium 1 PASS. Windows workflow SUCCESS et packaging/installation/shims/ConPTY/DPAPI terminés selon les étapes du job. Les cinq SKIPPED restent NOT TESTED/non certifiés.
+- Les nouveaux tests GitHub redirect et limite de réponse étaient inclus dans ces 226 PASS.
+
+## Travail publié sur ce SHA
+- Ajout dans `apps/cli/test/restore.test.mjs` d'un test de régression qui refuse trois sauvegardes dangereuses : lien symbolique, fichier à liens physiques multiples, backup supérieur à 1 MiB.
+- Le test vérifie que le fichier cible reste inchangé et que le fichier externe pointé par le lien symbolique n'est pas modifié.
+- Commit : `c90570896c22f208651596f147f9b1a770da73a9`.
+- CI de ce nouveau SHA : NOT TESTED à l'heure de ce checkpoint. Aucune exécution locale n'a été prétendue.
+
+## Écarts
+- PRO-04-E : parcours nominal déjà vert sur SHA antérieur; nouvelles frontières backup symlink/hardlink/taille ajoutées, CI à exécuter. Crash après rename, interruption et courses adversariales multi-processus : NOT TESTED.
+- PRO-04-F/G/H/I : client GitHub et tests unitaires partiels; opérations live, permissions, review, rate-limit, reprise après erreur et idempotence : NOT TESTED.
+- PRO-06 : tests de migration, reopen, corruption JSON/meta, stale writer et validation bornée verts sur SHA antérieur; crash process et concurrence multi-processus : NOT TESTED.
+- PRO-07 : packaging, archive, checksum et installation testés sur anciens SHA; npm public reste 0.1.1 (recherche publique 2026-12-26), manifeste source 0.1.2/private; provenance, SBOM, licence et recette de publication : NOT TESTED. Aucun publish.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : matrice exhaustive exigence→code→test→preuve : NOT TESTED.
+- Protection de branche main : dernier état documenté non vérifié/désactivé; aucune modification administrative ni contournement.
+- Sécurité P0 finale et recette utilisateur réelle : NOT TESTED. macOS reporté. V1.0 NO GO.
+
+## Suite prioritaire
+1. Vérifier CI et logs du SHA `c905708` sur Windows/Linux; corriger tout échec.
+2. Tester interruption avant/après rename et restauration concurrente.
+3. Finaliser les scénarios GitHub F/G/H/I : permissions, rate limits, review/comment, limites et idempotence.
+4. Définir le contrat API/ACP versionné, erreurs, authentification, lifecycle et tests de conformité.
+5. Construire la matrice PRO-01/02/03/05 avec liens vers tests exécutés.
+6. Finaliser SBOM, licence, provenance et recette de distribution; pas de release stable avant certification.
