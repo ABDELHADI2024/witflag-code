@@ -617,3 +617,51 @@ Aucun PASS n'est extrapolé ; toute vérification non exécutée reste NOT TESTE
 4. Définir le contrat API/ACP avant implémentation et ajouter tests de protocole/refus.
 5. Auditer lockfile, dépendances transitives, licences, SBOM et provenance sans mise à niveau aveugle.
 6. Garder publication npm et V1.0 stable bloquées jusqu'à sécurité, licence et recette réelle.
+
+
+# Reprise autonome — 2026-12-26 00:06 UTC
+
+## CI du correctif de validation GitHub PR — SHA exact
+
+- Dépôt : `ABDELHADI2024/witflag-code`, branche `main`.
+- HEAD vérifié avant checkpoint : `859dd1adc7b1e6af6edb89d0186a5865658b921b` (`fix(cli): reject malformed GitHub pull request entries`).
+- Recherche Actions par SHA exact + événement `push` : deux runs, tous deux terminés `success` :
+  - CLI run [51861859406](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51861859406).
+  - Type audit run [51861859422](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51861859422).
+- Jobs et logs bruts téléchargés :
+  - Linux job `160338464276` : `npm test --workspace @witflag/cli` — 224 tests, 219 pass, 0 fail, 5 skipped. Doctor, terminal doctor, packaging, npm pack, installation globale du tarball, version/help/files list et upload artefact : steps success.
+  - Windows job `160338464601` : 224 tests, 219 pass, 0 fail, 5 skipped. Installation/shims npm, ConPTY premier lancement (provider picker, login DPAPI masqué, découverte modèle, /exit), test DPAPI jetable : steps success.
+  - Browser job `160338464533` : 1 pass, 0 fail, 0 skipped.
+  - Type audit job `160338464117` : installation puis `tsc --project tsconfig.cli.json --pretty false` success.
+- Les cinq tests skipped sur Linux et Windows restent NOT TESTED / non certifiés. Les avertissements npm restent visibles pour `rimraf@2.6.3`, `inflight@1.0.6`, `lodash.isequal@4.5.0`, `glob@7.2.3` (avertissement sécurité explicite npm) et `boolean@3.2.0`. Aucun upgrade aveugle effectué.
+- Le correctif de validation PR et ses quatre cas de régression sont donc couverts par les 224 tests verts sur Windows/Linux. Ce résultat ne prouve pas la recette live des permissions GitHub/rate limits.
+
+## Revue du contrat et du périmètre
+
+- Blueprint maître présent : `docs/WITFLAG-CODE-MASTER-BLUEPRINT.md` (42 lots ; le document précise que les exigences sont des cibles et non des preuves).
+- Spécifications présentes sous `docs/specifications/`, notamment `IPC-CONTRACTS.md` et les fichiers `LOT-xx-SPEC.md`. Leur existence seule ne certifie pas la couverture de tous les critères.
+- `docs/WITFLAG-IMPLEMENTATION-TRACKER.md` est historique (base indiquée e7c4df7 / branche de consolidation) et contient des statuts PR/lot qui ne doivent pas être considérés comme preuve actuelle sur main sans remapping code+tests+SHA.
+- API/ACP : contrat global IPC existe, mais PRO-08 reste NOT TESTED jusqu'à inventaire explicite des endpoints/frames ACP, tests de conformité et tests négatifs.
+
+## État des écarts — inchangé sauf preuve CI ci-dessus
+
+- PRO-04-E : tests de base restauration passent dans le workspace CLI du SHA ; crash recovery, interruptions et courses filesystem NOT TESTED.
+- PRO-04-F/G/H/I : pagination bornée et validation des entrées PR désormais CI-vertes sur Linux/Windows ; permissions réelles, rate-limit, refus d'accès, commentaire live et matrice exhaustive des critères restent NOT TESTED.
+- PRO-06 sessions : migration/isolation/révisions tests de base ; crash recovery, multi-processus, corruption à chaque point d'écriture et audit confidentialité NOT TESTED.
+- PRO-07 distribution : packaging + npm pack + installation du tarball + CLI smoke test prouvés dans CI Linux/Windows ; publication npm, provenance attestée, SBOM, licence du tarball et installation vierge utilisateur NOT TESTED. Aucun publish/release.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : clôture exhaustive NOT TESTED ; pas de matrice actuelle complète exigences→code→test→SHA.
+- Sécurité P0 finale, licence, provenance et recette réelle : NOT TESTED.
+- Protection de main : aucune preuve d'activation des règles ; ne pas considérer la branche protégée.
+- Windows/Linux prioritaires ; macOS reporté. Aucun ancien dépôt, Desktop ou secret touché. V1.0 stable : **NO GO**.
+
+## Suite prioritaire
+
+1. Construire la matrice actuelle à partir des spécifications LOT-01/02/04/05/17/20/31/34/42 et des contrats IPC, en remappant chaque critère vers le code et les tests présents sur main.
+2. Ajouter tests crash/race restauration et multi-processus sessions (pas de PASS sans exécution Windows/Linux).
+3. Spécifier PRO-08 ACP depuis le contrat de protocole avant implémentation ; ajouter tests framing, lifecycle, erreurs, cancellation, limites et sécurité.
+4. Auditer les dépendances transitives signalées et leurs chemins d'introduction avant toute mise à niveau ciblée.
+5. Vérifier licence et provenance du tarball sans publier.
+6. Garder la release stable bloquée jusqu'à sécurité P0, licence, provenance et recette réelle.
+
+Aucun PASS n'est extrapolé. Les vérifications non exécutées restent NOT TESTED.
