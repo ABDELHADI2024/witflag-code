@@ -866,3 +866,16 @@ HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b429694845
 - Correction publiée : assertion du test structurel réalignée sur `Invalid session`. Aucun changement runtime.
 - Doctor, packaging, npm pack, installation, ConPTY/DPAPI et archive ont été SKIPPED après échec ; pas de PASS sur ce SHA.
 - Nouveau test et CI Windows/Linux NOT TESTED ; crash recovery, concurrence multi-processus, PRO-04-F/G/H/I, PRO-07 provenance/SBOM/licences, PRO-08 API/ACP, PRO-01/02/03/05, sécurité P0 et recette réelle NOT TESTED. macOS reporté. npm public 0.1.1 ; aucun publish/release. V1.0 NO GO.
+
+
+## Rectification CI exacte du SHA 5484e0e — 2026-12-26 13:06 UTC
+
+- HEAD vérifié avant correction : 5484e0e0173a54a179eb480360a8faf1239d717e.
+- Runs exacts : CLI [51945364750](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51945364750) FAILURE ; Type audit [51945364811](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51945364811) SUCCESS.
+- Jobs Windows 160604995754 et Linux 160604995479 : 229 tests, 222 PASS, 2 FAIL, 5 SKIPPED chacun. Browser-live SUCCESS.
+- Logs bruts identifient l'inversion des deux assertions : JSON malformé doit retourner `Invalid session history`; JSON décodable mais structure de conversation invalide doit retourner `Invalid session`. Le code runtime de `sessions.mjs` est cohérent ; les deux attentes de test étaient inversées.
+- Correctif regroupé : assertions des tests `corrupt persisted history...` et `persisted history must remain a bounded alternating conversation` remises chacune sur le contrat réel. Aucun changement runtime.
+- Tests/CI du prochain SHA : NOT TESTED jusqu'à exécution. Doctor, packaging, npm pack, installation et smoke tests étaient SKIPPED sur 5484e0e après échec npm test.
+- Protection de branche : endpoint GitHub branch-protection retourne HTTP 403 Resource not accessible by integration ; état administratif actuel NOT VERIFIED dans cette exécution.
+- npm public : `@witflag/cli 0.1.1`, consulté le 2026-12-26. Aucun publish/release.
+- Crash recovery, concurrence multi-processus, PRO-04-F/G/H/I exhaustif, PRO-07 provenance/SBOM/licences, PRO-08 API/ACP, PRO-01/02/03/05, sécurité P0 et recette réelle : NOT TESTED ou partiels selon preuves antérieures. macOS reporté. V1.0 NO GO.

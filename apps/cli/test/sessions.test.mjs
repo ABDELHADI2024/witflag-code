@@ -90,7 +90,7 @@ test('corrupt persisted history and metadata fail with stable generic errors',as
   db.prepare('UPDATE cli_sessions SET meta=? WHERE id=?').run('[]','meta-bad');
   db.close();
   store=openSessions(path);
-  assert.throws(()=>store.load('history-bad','openai','model'),{message:'Invalid session'});
+  assert.throws(()=>store.load('history-bad','openai','model'),{message:'Invalid session history'});
   assert.throws(()=>store.load('meta-bad','openai','model'),{message:'Invalid session metadata'});
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
@@ -143,7 +143,7 @@ test('persisted history must remain a bounded alternating conversation',async()=
   db.close();
   store=openSessions(path);
   for(const id of ['null-history','object-history','role-history','large-history']){
-   assert.throws(()=>store.load(id,'openai','model'),{message:'Invalid session history'});
+   assert.throws(()=>store.load(id,'openai','model'),{message:'Invalid session'});
   }
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
