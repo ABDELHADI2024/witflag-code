@@ -1096,3 +1096,9 @@ Prochaines tâches : vérifier la CI de `f6d5ae3...`; ajouter crash/reopen et mu
 4. Définir PRO-08 API/ACP depuis les exigences de référence, puis tests de contrat.
 5. Construire la matrice PRO-01/02/03/05 et lier chaque exigence à son implémentation, test et SHA CI exact.
 6. Finaliser SBOM, revue de licence, provenance, protection de main et recette réelle avant toute release stable.
+
+
+## Correctif immédiat du test inter-processus — 2026-12-26 19:08 UTC
+- Relecture du test publié sur `76f2b8617bf815ebb38d00bc73eb66da69ec0e9f` avant fin de CI : le chemin du module enfant dépendait du répertoire courant npm workspace. Pour éviter une résolution incorrecte depuis `apps/cli`, le test utilise maintenant une URL relative au fichier de test (`new URL('../src/sessions.mjs', import.meta.url)`).
+- Correctif publié sur `main` : `064c2d86009ef59afcac4c37c912e3d844020dc2`. Le run du SHA précédent `76f2b861...` est distinct et ne valide pas le correctif.
+- CI du SHA corrigé : **NOT TESTED / en attente de découverte et d'exécution** à l'heure de cette entrée. Vérifier ses jobs et logs exacts avant tout PASS.
