@@ -831,3 +831,27 @@ Aucun PASS n'est extrapolé. Les vérifications non exécutées restent NOT TEST
 - npm public consulté le 2026-12-26 : `@witflag/cli 0.1.1` ; manifeste source `0.1.2` / `private: true`. Aucun publish/release. Sécurité P0 finale, protection administrative de `main` et recette réelle complète NOT TESTED. Windows/Linux prioritaires ; macOS reporté. V1.0 stable : **NO GO**.
 - Aucun ancien dépôt, fichier Desktop, secret ou paquet publié n'a été modifié. Aucun contournement de permissions.
 - Suite : récupérer les runs du SHA `5ba3751...` et corriger uniquement sur logs exacts ; ajouter tests crash/reopen et concurrence multi-processus SQLite ; finir PRO-04-F/G/H/I ; spécifier puis implémenter le contrat API/ACP ; produire matrice de conformité PRO-01..08 ; auditer SBOM, licences et provenance. Protection de `main` requiert une validation administrative explicite avant activation si elle bloque le workflow autorisé.
+
+
+# Checkpoint d'exécution — 2026-12-26 11:06 UTC
+
+## CI exacte du HEAD 69a7f89
+
+HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b4296948457`, parent `0445ee961ce7c1d78f9db5237d0a27a1671d9d9c`.
+
+- CLI run [51932425436](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51932425436) : FAILURE.
+- Type audit run [51932425316](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51932425316) : SUCCESS.
+- Jobs CLI Windows `160564240293` et Linux `160564240612` : même échec au test `persisted history must remain a bounded alternating conversation`.
+- Cause exacte : le parseur défensif retourne `Invalid session history`, alors que le nouveau test attendait `Invalid session`. Le comportement applicatif est cohérent avec le contrat d'erreur contextualisé déjà testé pour l'historique corrompu ; c'est l'assertion du test qui était incorrecte.
+- Browser-live : SUCCESS. Les étapes de tests CLI, doctor, packaging et smoke install ont été sautées après l'échec du test dans les deux runners. Aucun PASS de packaging sur ce SHA.
+
+## Correction publiée dans ce checkpoint
+
+- Correction limitée à l'assertion du test d'historique : attendu `Invalid session history`.
+- Aucun changement du code de production.
+- Mise à jour du checkpoint avec les identifiants de run et de jobs.
+- Windows/Linux restent NOT TESTED pour la correction tant que la CI du nouveau SHA n'est pas terminée.
+- `main` est toujours non protégée (`protected=false`, `protection.enabled=false`) ; intervention d'un administrateur autorisé requise.
+- npm public consulté le 2026-12-26 : `@witflag/cli 0.1.1`. Manifeste source antérieur annoncé `0.1.2`, `private:true` ; provenance, licence et contenu du tarball non certifiés. Aucune publication.
+- PRO-04-E crash/races, PRO-04-F/G/H/I, PRO-06 crash recovery/concurrence, PRO-07 provenance, PRO-08 API/ACP et clôture exhaustive PRO-01/02/03/05 : NOT TESTED ou partiels selon preuves antérieures. macOS reporté.
+- V1.0 stable : NO GO.

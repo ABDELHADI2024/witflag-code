@@ -143,7 +143,7 @@ test('persisted history must remain a bounded alternating conversation',async()=
   db.close();
   store=openSessions(path);
   for(const id of ['null-history','object-history','role-history','large-history']){
-   assert.throws(()=>store.load(id,'openai','model'),{message:'Invalid session'});
+   assert.throws(()=>store.load(id,'openai','model'),{message:'Invalid session history'});
   }
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
