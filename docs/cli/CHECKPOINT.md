@@ -1002,3 +1002,31 @@ HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b429694845
 4. Définir le contrat API/ACP versionné, erreurs, authentification, lifecycle et tests de conformité.
 5. Construire la matrice PRO-01/02/03/05 avec liens vers tests exécutés.
 6. Finaliser SBOM, licence, provenance et recette de distribution; pas de release stable avant certification.
+
+
+# Checkpoint d'exécution — 2026-12-26 17:06 UTC
+
+## HEAD repris et CI du SHA applicatif précédent
+- Dépôt : `ABDELHADI2024/witflag-code`, branche exclusivement `main`.
+- HEAD documentaire repris : `7fbd27a32f19987a6667c4cb6b43a6a03a18dc87`.
+- CI exacte du SHA applicatif `c90570896c22f208651596f147f9b1a770da73a9` : CLI run [51972777276](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51972777276) SUCCESS ; Type audit [51972777288](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51972777288) SUCCESS.
+- Jobs Windows `160691256324` et Linux `160691256698` : chacun 232 tests, 227 PASS, 0 FAIL, 5 SKIPPED. Windows : npm shims, ConPTY, DPAPI, packaging, npm pack, installation globale et smoke commands SUCCESS. Linux : packaging/install/smoke SUCCESS ; les trois étapes spécifiques Windows sont SKIPPED par conception. Browser-live `160691256752` SUCCESS ; Typecheck `160691256074` SUCCESS.
+- Les cinq tests ignorés par plateforme restent NOT TESTED/non certifiés.
+- Le HEAD documentaire `7fbd27a...` n'a aucun workflow push exact (modification docs-only).
+
+## Nouveau test publié
+- Commit applicatif : `f6d5ae3ae625dd6350ff0de2ee9c3a7f548de282`.
+- `apps/cli/test/restore.test.mjs` : nouveau test d'annulation déjà signalée avant restauration. Vérifie le rejet, l'absence de modification du fichier courant et la conservation du backup vérifié.
+- Aucun changement runtime. Le test est NOT TESTED jusqu'à CI du SHA `f6d5ae3...`.
+
+## Écarts et suite
+- PRO-04-E : refus des backups symlink/hardlink/oversize validé par CI sur `c905708`; annulation pré-signalée ajoutée, CI en attente. Crash pendant/après rename et races adversariales multi-processus : NOT TESTED.
+- PRO-04-F/G/H/I : client GitHub défensif et tests unitaires partiels ; permissions live, reviews, rate-limit, commentaires et idempotence exhaustive : NOT TESTED.
+- PRO-06 : migration/reopen, corruption JSON/meta, limites et stale writer testés sur anciens SHA ; crash process et concurrence multi-processus : NOT TESTED.
+- PRO-07 : packaging/install Windows/Linux validés sur `c905708`; npm public consulté le 2026-12-26 : 0.1.1 ; manifeste source 0.1.2/private. SBOM, provenance, licence/redistribution et publication : NOT TESTED. Aucun publish.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : matrice exhaustive exigence→code→test→preuve : NOT TESTED.
+- Protection administrative de main : non recontrôlée dans cette session ; aucun changement ni contournement.
+- Sécurité P0 finale et recette réelle : NOT TESTED. macOS reporté. V1.0 stable : NO GO.
+
+Prochaines tâches : vérifier la CI de `f6d5ae3...`; ajouter crash/reopen et multi-processus; compléter GitHub F/G/H/I; définir le contrat API/ACP; construire la matrice PRO-01/02/03/05; finaliser SBOM/licences/provenance avant toute publication.
