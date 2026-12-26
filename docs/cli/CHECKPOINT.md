@@ -879,3 +879,55 @@ HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b429694845
 - Protection de branche : endpoint GitHub branch-protection retourne HTTP 403 Resource not accessible by integration ; état administratif actuel NOT VERIFIED dans cette exécution.
 - npm public : `@witflag/cli 0.1.1`, consulté le 2026-12-26. Aucun publish/release.
 - Crash recovery, concurrence multi-processus, PRO-04-F/G/H/I exhaustif, PRO-07 provenance/SBOM/licences, PRO-08 API/ACP, PRO-01/02/03/05, sécurité P0 et recette réelle : NOT TESTED ou partiels selon preuves antérieures. macOS reporté. V1.0 NO GO.
+
+
+# Checkpoint d'exécution — 2026-12-26 14:06 UTC (reprise autonome)
+
+## HEAD et périmètre
+- Dépôt : `ABDELHADI2024/witflag-code`, branche exclusivement `main`.
+- HEAD vérifié avant écriture : `4650da39da755f400c067e17a6188991548f7a38`.
+- Parent de `4650da3` : `5484e0e0173a54a179eb480360a8faf1239d717e`.
+- Protection GitHub : API de branche observée `protected=false`, `protection.enabled=false`, checks obligatoires `off`. Risque P0 de gouvernance; aucune modification administrative ni contournement effectué.
+
+## CI exacte de 4650da3
+- Workflow CLI : run [51952034908](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51952034908), conclusion `failure`, SHA exact confirmé.
+- Linux job `160625865864` : 223 PASS, 1 FAIL, 5 SKIPPED. Test fautif : `persisted history must remain a bounded alternating conversation`.
+- Windows job `160625866015` : mêmes résultats, même test.
+- Browser-live job `160625866226` : SUCCESS.
+- Cause racine confirmée dans les logs bruts : le JSON trop volumineux est rejeté par `parseStoredJson(value,'history')` avec `Invalid session history` avant la validation de forme; les historiques JSON décodables mais de forme invalide sont rejetés par `validate` avec `Invalid session`.
+- Le test groupé attendait à tort le même message pour le cas volumineux et les cas de structure invalide. Ce n'est pas un défaut runtime.
+
+## Correction préparée
+- Fichier : `apps/cli/test/sessions.test.mjs`.
+- Les trois cas `null`, objet et rôle incorrect attendent `Invalid session`.
+- Le cas `large-history` attend séparément `Invalid session history`.
+- Ce changement n'est pas certifié avant exécution CI Windows/Linux.
+- Tests de restauration restent présents dans `restore.test.mjs`, dont le scénario de fichier vide. Aucun nouveau test de crash/race ajouté ici.
+
+## État indépendant inspecté
+- `sessions.mjs` borne l'entrée UTF-8 avant `JSON.parse`, limite historique/métadonnées à 4 000 000 octets, valide l'objet meta et utilise une révision optimiste pour refuser les writers périmés.
+- `restore.mjs` exige approbation explicite, contrôle les hash avant/après, vérifie le backup via inode/device/nlink, taille maximale et UTF-8 strict, puis délègue au remplacement atomique. Les courses adversariales et crash recovery restent NOT TESTED.
+- `github.mjs` expose statut, liste/lecture PR et commentaire; pagination bornée à 10 pages, réponses à 1 MiB, timeout 15s, refus des redirects, validation du token avant POST. Les scénarios F/G/H/I et permissions live restent partiels/NOT TESTED.
+- `apps/cli/package.json` : version `0.1.2`, `private:true`; npm public consulté le 2026-12-26 : `0.1.1`. Écart non résolu; pas de publication.
+- Workflow CLI déclenche les pushes sur chemins applicatifs, mais les changements docs seuls ne lancent pas ce workflow.
+
+## Écarts
+- PRO-04-E nominal : tests existants; CI fee7ad1 documentée antérieurement, mais pas preuve du HEAD courant.
+- PRO-04-E crash/races : NOT TESTED.
+- PRO-04-F/G/H/I : partiel; tests d'intégration live/permissions NOT TESTED.
+- PRO-06 : durcissement JSON et optimistic revision présents; récupération après crash, corruption SQLite structurelle, concurrence multi-processus NOT TESTED.
+- PRO-07 : packaging/installation historique testés sur anciens SHA; publication, provenance, SBOM, licences et réconciliation version NOT TESTED.
+- PRO-08 API/ACP : NOT TESTED.
+- PRO-01/02/03/05 : matrice exhaustive exigence→code→test→preuve non certifiée, NOT TESTED.
+- Sécurité P0 finale et recette réelle : NOT TESTED.
+- macOS : reporté.
+- V1.0 : NO GO.
+
+## Suite
+1. Exécuter CI Windows/Linux sur le nouveau commit contenant la correction d'assertion.
+2. Ajouter tests crash/reopen et multi-processus sessions.
+3. Compléter F/G/H/I et tests permissions/rate limits.
+4. Définir et implémenter contrat API/ACP.
+5. Matrice de certification PRO-01..08.
+6. Réconcilier npm 0.1.1 / manifeste 0.1.2-private; SBOM, licence et provenance avant toute publication.
+7. Protection main à faire appliquer par administrateur autorisé.
