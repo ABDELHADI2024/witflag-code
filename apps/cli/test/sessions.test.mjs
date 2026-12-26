@@ -76,3 +76,21 @@ test('v1 migration twice, explicit import, homonymous projects and stale writers
    assert.deepEqual(first.load('old','openai','m'),h);
  }finally{for(const store of stores)store.close();await rm(root,{recursive:true,force:true});}
 });
+
+test('corrupt persisted history and metadata fail with stable generic errors',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'wit-session-corrupt-')),path=join(root,'chat.db');
+ let store;
+ try{
+  store=openSessions(path);
+  store.save('history-bad','openai','model',[{role:'user',content:'hello'},{role:'assistant',content:'world'}]);
+  store.save('meta-bad','openai','model',[{role:'user',content:'hello'},{role:'assistant',content:'world'}]);
+  store.close();store=undefined;
+  const db=new DatabaseSync(path);
+  db.prepare('UPDATE cli_sessions SET history=? WHERE id=?').run('{broken','history-bad');
+  db.prepare('UPDATE cli_sessions SET meta=? WHERE id=?').run('[]','meta-bad');
+  db.close();
+  store=openSessions(path);
+  assert.throws(()=>store.load('history-bad','openai','model'),{message:'Invalid session history'});
+  assert.throws(()=>store.load('meta-bad','openai','model'),{message:'Invalid session metadata'});
+ }finally{store?.close();await rm(root,{recursive:true,force:true});}
+});
