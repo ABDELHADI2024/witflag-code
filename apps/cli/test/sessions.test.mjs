@@ -165,3 +165,74 @@ test('session writes reject non-object and oversized metadata before persistence
   assert.deepEqual(session.meta,{safe:true});
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
+
+
+test('stale session writer in a separate Node process cannot overwrite a newer revision',async()=>{
+ const {spawn}=await import('node:child_process');
+ const {access,writeFile}=await import('node:fs/promises');
+ const {pathToFileURL}=await import('node:url');
+ const {resolve}=await import('node:path');
+ const {setTimeout:delay}=await import('node:timers/promises');
+ const root=await mkdtemp(join(tmpdir(),'wit-session-process-race-'));
+ const path=join(root,'chat.db'),ready=join(root,'child-ready'),release=join(root,'child-release');
+ let store,child;
+ try{
+  store=openSessions(path,root);
+  const parent=store.bind('shared','openai','model');
+  parent.load();
+  parent.save([{role:'user',content:'initial'},{role:'assistant',content:'snapshot'}],{owner:'parent'});
+  const moduleUrl=pathToFileURL(resolve('apps/cli/src/sessions.mjs')).href;
+  const source=`
+   import {openSessions} from ${JSON.stringify(moduleUrl)};
+   import {writeFile,access} from 'node:fs/promises';
+   import {setTimeout as delay} from 'node:timers/promises';
+   const [dbPath,workspace,readyFile,releaseFile]=process.argv.slice(1);
+   const store=openSessions(dbPath,workspace);
+   try{
+    const session=store.bind('shared','openai','model');
+    session.load();
+    await writeFile(readyFile,'ready');
+    const deadline=Date.now()+10000;
+    let released=false;
+    while(Date.now()<deadline){
+     try{await access(releaseFile);released=true;break;}catch{}
+     await delay(10);
+    }
+    if(!released)throw Error('Timed out waiting for parent release');
+    try{
+     session.save([{role:'user',content:'stale'},{role:'assistant',content:'overwrite'}],{owner:'child'});
+     throw Error('Stale process write unexpectedly succeeded');
+    }catch(error){
+     if(error.message==='Stale process write unexpectedly succeeded'||!/changed elsewhere/.test(error.message))throw error;
+     console.log('STALE_WRITE_REJECTED');
+    }
+   }finally{store.close();}
+  `;
+  child=spawn(process.execPath,['--input-type=module','-e',source,path,root,ready,release],{stdio:['ignore','pipe','pipe']});
+  let stdout='',stderr='';
+  child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
+  child.stdout.on('data',chunk=>stdout+=chunk);child.stderr.on('data',chunk=>stderr+=chunk);
+  const deadline=Date.now()+10000;
+  while(Date.now()<deadline){
+   try{await access(ready);break;}catch{}
+   if(child.exitCode!==null)throw Error('Child exited before snapshot: '+stderr);
+   await delay(10);
+  }
+  await access(ready);
+  parent.save([{role:'user',content:'newer'},{role:'assistant',content:'committed'}],{owner:'parent'});
+  await writeFile(release,'go');
+  const exit=await new Promise((resolveExit,reject)=>{
+   const timer=setTimeout(()=>{child.kill();reject(Error('Child process timed out'));},15000);
+   child.once('error',error=>{clearTimeout(timer);reject(error);});
+   child.once('exit',(code,signal)=>{clearTimeout(timer);resolveExit({code,signal});});
+  });
+  assert.equal(exit.code,0,stderr);
+  assert.match(stdout,/STALE_WRITE_REJECTED/);
+  assert.deepEqual(parent.load(),[{role:'user',content:'newer'},{role:'assistant',content:'committed'}]);
+  assert.deepEqual(parent.meta,{owner:'parent'});
+ }finally{
+  if(child&&child.exitCode===null)child.kill();
+  store?.close();
+  await rm(root,{recursive:true,force:true});
+ }
+});
