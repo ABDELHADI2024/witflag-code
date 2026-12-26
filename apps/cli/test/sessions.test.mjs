@@ -94,3 +94,30 @@ test('corrupt persisted history and metadata fail with stable generic errors',as
   assert.throws(()=>store.load('meta-bad','openai','model'),{message:'Invalid session metadata'});
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
+
+
+test('persisted metadata must be a bounded JSON object',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'wit-session-meta-shape-')),path=join(root,'chat.db');
+ let store;
+ try{
+  store=openSessions(path);
+  for(const id of ['null-meta','string-meta','number-meta','array-meta','large-meta']){
+   store.save(id,'openai','model',[{role:'user',content:'hello'},{role:'assistant',content:'world'}]);
+  }
+  store.close();store=undefined;
+  const db=new DatabaseSync(path);
+  const invalid=[
+   ['null-meta','null'],
+   ['string-meta','"secret-like-value"'],
+   ['number-meta','42'],
+   ['array-meta','[]'],
+   ['large-meta',JSON.stringify({payload:'x'.repeat(4_000_001)})],
+  ];
+  for(const [id,value] of invalid)db.prepare('UPDATE cli_sessions SET meta=? WHERE id=?').run(value,id);
+  db.close();
+  store=openSessions(path);
+  for(const id of ['null-meta','string-meta','number-meta','array-meta','large-meta']){
+   assert.throws(()=>store.load(id,'openai','model'),{message:'Invalid session metadata'});
+  }
+ }finally{store?.close();await rm(root,{recursive:true,force:true});}
+});
