@@ -170,8 +170,6 @@ test('session writes reject non-object and oversized metadata before persistence
 test('stale session writer in a separate Node process cannot overwrite a newer revision',async()=>{
  const {spawn}=await import('node:child_process');
  const {access,writeFile}=await import('node:fs/promises');
- const {pathToFileURL}=await import('node:url');
- const {resolve}=await import('node:path');
  const {setTimeout:delay}=await import('node:timers/promises');
  const root=await mkdtemp(join(tmpdir(),'wit-session-process-race-'));
  const path=join(root,'chat.db'),ready=join(root,'child-ready'),release=join(root,'child-release');
@@ -181,7 +179,7 @@ test('stale session writer in a separate Node process cannot overwrite a newer r
   const parent=store.bind('shared','openai','model');
   parent.load();
   parent.save([{role:'user',content:'initial'},{role:'assistant',content:'snapshot'}],{owner:'parent'});
-  const moduleUrl=pathToFileURL(resolve('apps/cli/src/sessions.mjs')).href;
+  const moduleUrl=new URL('../src/sessions.mjs',import.meta.url).href;
   const source=`
    import {openSessions} from ${JSON.stringify(moduleUrl)};
    import {writeFile,access} from 'node:fs/promises';
