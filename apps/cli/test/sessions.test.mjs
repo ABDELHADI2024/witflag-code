@@ -121,3 +121,29 @@ test('persisted metadata must be a bounded JSON object',async()=>{
   }
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
+
+
+test('persisted history must remain a bounded alternating conversation',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'wit-session-history-shape-')),path=join(root,'chat.db');
+ let store;
+ try{
+  store=openSessions(path);
+  for(const id of ['null-history','object-history','role-history','large-history']){
+   store.save(id,'openai','model',[{role:'user',content:'hello'},{role:'assistant',content:'world'}]);
+  }
+  store.close();store=undefined;
+  const db=new DatabaseSync(path);
+  const invalid=[
+   ['null-history','null'],
+   ['object-history','{}'],
+   ['role-history',JSON.stringify([{role:'assistant',content:'wrong first role'}])],
+   ['large-history',JSON.stringify([{role:'user',content:'x'.repeat(4_000_001)},{role:'assistant',content:'ok'}])],
+  ];
+  for(const [id,value] of invalid)db.prepare('UPDATE cli_sessions SET history=? WHERE id=?').run(value,id);
+  db.close();
+  store=openSessions(path);
+  for(const id of ['null-history','object-history','role-history','large-history']){
+   assert.throws(()=>store.load(id,'openai','model'),{message:'Invalid session'});
+  }
+ }finally{store?.close();await rm(root,{recursive:true,force:true});}
+});
