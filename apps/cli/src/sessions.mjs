@@ -15,16 +15,24 @@ export function openSessions(path,workspace){
  const validate=(id,provider,model,history)=>{
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!Object.hasOwn(providerCatalog,provider)||!/^[A-Za-z0-9._:/-]{1,256}$/.test(model)||!Array.isArray(history)||history.length>126||history.length%2||history.some((m,i)=>!m||m.role!==(i%2?'assistant':'user')||typeof m.content!=='string')||Buffer.byteLength(JSON.stringify(history))>4000000)throw Error('Invalid session');
  };
-
+ const parseStoredJson=(value,kind)=>{
+  try{return JSON.parse(value);}catch{throw Error('Invalid session '+kind);}
+ };
+ const parseMeta=(value)=>{
+  const meta=parseStoredJson(value,'metadata');
+  if(!meta||typeof meta!=='object'||Array.isArray(meta))throw Error('Invalid session metadata');
+  if(Buffer.byteLength(JSON.stringify(meta))>4000000)throw Error('Invalid session metadata');
+  return meta;
+ };
  const list=()=>db.prepare('SELECT id,provider,model FROM cli_sessions WHERE project=? ORDER BY id').all(project).map(r=>({...r}));
  function read(id,provider,model){
    validate(id,provider,model,[]);
    const row=db.prepare('SELECT * FROM cli_sessions WHERE project=? AND id=?').get(project,id);
    if(!row)return {history:[],meta:{},revision:0};
    if(row.provider!==provider||row.model!==model)throw Error('Session provider/model mismatch');
-   const history=JSON.parse(row.history);
+   const history=parseStoredJson(row.history,'history');
    validate(id,provider,model,history);
-   return {history,meta:JSON.parse(row.meta),revision:row.revision};
+   return {history,meta:parseMeta(row.meta),revision:row.revision};
  }
  // A single SQLite statement commits the transcript and its checkpoint together.
  function write(id,provider,model,history,meta,revision){
@@ -64,7 +72,7 @@ export function openSessions(path,workspace){
      if(!project)throw Error('Project required');
      const row=db.prepare("SELECT * FROM cli_sessions WHERE project='' AND id=?").get(id);
      if(!row)throw Error('Legacy session not found');
-     write(id,row.provider,row.model,JSON.parse(row.history),{},0);
+     write(id,row.provider,row.model,parseStoredJson(row.history,'history'),{},0);
    },
    load(id,provider,model){
      const row=read(id,provider,model);
