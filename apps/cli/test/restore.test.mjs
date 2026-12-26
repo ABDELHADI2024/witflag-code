@@ -62,3 +62,20 @@ test('restore rejects symlink, multiply-linked and oversized backups without cha
   assert.equal(await readFile(target,'utf8'),'after');
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('restore cancellation leaves the current file and verified backup untouched',async()=>{
+ const {stat}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'witflag-restore-abort-'));
+ try{
+  const target=join(root,'app.txt');
+  await writeFile(target,'before');
+  const edit=await replaceWorkspaceFile(root,'app.txt','before','after',{approved:true});
+  const args=[root,'app.txt',basename(edit.backup),edit.beforeHash,edit.afterHash];
+  const controller=new AbortController();
+  controller.abort();
+  await assert.rejects(restoreWorkspaceFile(...args,{approved:true,signal:controller.signal}));
+  assert.equal(await readFile(target,'utf8'),'after');
+  assert.equal((await stat(edit.backup)).isFile(),true);
+  assert.equal(await readFile(edit.backup,'utf8'),'before');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
