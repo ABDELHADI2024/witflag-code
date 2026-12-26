@@ -842,12 +842,12 @@ HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b429694845
 - CLI run [51932425436](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51932425436) : FAILURE.
 - Type audit run [51932425316](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51932425316) : SUCCESS.
 - Jobs CLI Windows `160564240293` et Linux `160564240612` : même échec au test `persisted history must remain a bounded alternating conversation`.
-- Cause exacte : le parseur défensif retourne `Invalid session history`, alors que le nouveau test attendait `Invalid session`. Le comportement applicatif est cohérent avec le contrat d'erreur contextualisé déjà testé pour l'historique corrompu ; c'est l'assertion du test qui était incorrecte.
+- Cause exacte : `validate()` retourne `Invalid session` pour une forme/alternance invalide ou une taille excessive après parsing. `Invalid session history` est réservé aux erreurs de parsing ou de taille avant parsing.
 - Browser-live : SUCCESS. Les étapes de tests CLI, doctor, packaging et smoke install ont été sautées après l'échec du test dans les deux runners. Aucun PASS de packaging sur ce SHA.
 
 ## Correction publiée dans ce checkpoint
 
-- Correction limitée à l'assertion du test d'historique : attendu `Invalid session history`.
+- Correction de l'assertion : attendu `Invalid session` pour les quatre cas structurels/limite après parsing.
 - Aucun changement du code de production.
 - Mise à jour du checkpoint avec les identifiants de run et de jobs.
 - Windows/Linux restent NOT TESTED pour la correction tant que la CI du nouveau SHA n'est pas terminée.
@@ -855,3 +855,14 @@ HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b429694845
 - npm public consulté le 2026-12-26 : `@witflag/cli 0.1.1`. Manifeste source antérieur annoncé `0.1.2`, `private:true` ; provenance, licence et contenu du tarball non certifiés. Aucune publication.
 - PRO-04-E crash/races, PRO-04-F/G/H/I, PRO-06 crash recovery/concurrence, PRO-07 provenance, PRO-08 API/ACP et clôture exhaustive PRO-01/02/03/05 : NOT TESTED ou partiels selon preuves antérieures. macOS reporté.
 - V1.0 stable : NO GO.
+
+
+## Rectification après lecture des logs du SHA d80c255 — 2026-12-26 12:06 UTC
+
+- HEAD exact contrôlé avant correction : `d80c255eafb4538624c8fe6e3034b3f96515bfe8`.
+- Runs exacts : CLI [51938830950](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51938830950) FAILURE ; Type audit [51938830579](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51938830579) SUCCESS.
+- Jobs CLI Linux `160584472818` et Windows `160584472996` : chacun 229 tests, 223 PASS, 1 FAIL, 5 SKIPPED. Browser-live job `160584472517` SUCCESS. Type audit SUCCESS.
+- Échec #196 : `validate()` rejette la forme/alternance avec `Invalid session` ; `Invalid session history` est réservé aux erreurs de parsing et taille avant parsing. Le précédent rapport inversait ces contrats.
+- Correction publiée : assertion du test structurel réalignée sur `Invalid session`. Aucun changement runtime.
+- Doctor, packaging, npm pack, installation, ConPTY/DPAPI et archive ont été SKIPPED après échec ; pas de PASS sur ce SHA.
+- Nouveau test et CI Windows/Linux NOT TESTED ; crash recovery, concurrence multi-processus, PRO-04-F/G/H/I, PRO-07 provenance/SBOM/licences, PRO-08 API/ACP, PRO-01/02/03/05, sécurité P0 et recette réelle NOT TESTED. macOS reporté. npm public 0.1.1 ; aucun publish/release. V1.0 NO GO.
