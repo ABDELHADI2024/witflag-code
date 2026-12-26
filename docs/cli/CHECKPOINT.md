@@ -931,3 +931,39 @@ HEAD vérifié avant cette correction : `69a7f89a11ee5165fd94a7b5d3846b429694845
 5. Matrice de certification PRO-01..08.
 6. Réconcilier npm 0.1.1 / manifeste 0.1.2-private; SBOM, licence et provenance avant toute publication.
 7. Protection main à faire appliquer par administrateur autorisé.
+
+
+# Checkpoint d'exécution — 2026-12-26 15:06 UTC
+
+## Reprise vérifiée et CI précédente
+- Dépôt : `ABDELHADI2024/witflag-code`, branche exclusivement `main`.
+- HEAD observé avant cette opération : `2f826f740ee90df1849c9a24b1676abb09b1bf94`; parent `4650da39da755f400c067e17a6188991548f7a38`.
+- Workflow CLI [51958779221](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51958779221) : `completed / success`, SHA exact `2f826f740ee90df1849c9a24b1676abb09b1bf94`.
+- Type audit [51958779277](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51958779277) : `completed / success`, même SHA.
+- Jobs bruts relus : Linux `160647029613`, Windows `160647029938`, Chromium `160647030344`. Les étapes npm test, doctor, terminal doctor, packaging, npm pack, installation globale, commandes smoke et archive ont terminé avec succès sur les deux OS. Chromium : 1 test PASS. Windows npm shim, ConPTY et DPAPI : SUCCESS. Linux-only : ces trois étapes Windows sont SKIPPED et ne sont pas applicables, pas PASS.
+- Type audit : run SUCCESS. Les 5 tests ignorés par plateforme restent NOT TESTED/non certifiés.
+
+## Travail indépendant ajouté
+- Revue de `apps/cli/src/github.mjs` et `apps/cli/test/github.test.mjs`.
+- Client GitHub existant : `redirect:'error'`, timeout 15 s, réponse limitée à 1 MiB, erreurs HTTP génériques, token transmis uniquement en bearer header, refus d'écriture sans token, pagination PR bornée à 10 pages.
+- Ajout de deux tests de sécurité : (1) refus d'une redirection sans la suivre, sans exposer le token ; (2) rejet d'une réponse >1 MiB avant parsing et annulation du flux.
+- Ces deux nouveaux tests sont NOT TESTED jusqu'à la CI du commit qui les contient.
+- Aucun appel réel avec token, aucune écriture GitHub live, aucun secret lu ou publié.
+
+## Écarts confirmés
+- PRO-04-E nominal : tests existants et CI fee7ad1 documentée ; crash/races NOT TESTED.
+- PRO-04-F/G/H/I : tests unitaires partiels ; permissions live, reviews, rate-limit, parcours complets NOT TESTED.
+- PRO-06 : JSON/metadata bornés et révisions optimistes présents ; corruption SQLite, crash recovery et multi-processus NOT TESTED.
+- PRO-07 : packaging Windows/Linux CI testé sur SHA 2f826f7 ; npm public consulté le 2026-12-26 : 0.1.1 ; manifeste privé 0.1.2 ; provenance, SBOM, compatibilité licence et recette installateur finale NOT TESTED. Pas de publication.
+- PRO-08 API/ACP : aucun contrat/fichier de certification correspondant trouvé dans l'arbre inspecté ; NOT TESTED, pas d'implémentation revendiquée.
+- PRO-01/02/03/05 : matrice exhaustive exigence→code→test→preuve absente/non certifiée ; NOT TESTED.
+- Protection administrative de main : NOT VERIFIED dans cette session ; aucun changement de règles ni contournement.
+- Sécurité P0 finale et recette utilisateur réelle : NOT TESTED. macOS reporté. V1.0 stable : NO GO.
+
+## Suite
+1. Exécuter CI Windows/Linux sur les deux nouveaux tests GitHub.
+2. Compléter les tests GitHub sur pagination limite, erreurs de rate limit et autorisations live via environnement de test autorisé.
+3. Ajouter tests de crash/reopen et concurrence multi-processus pour sessions/restauration.
+4. Définir le contrat PRO-08 API/ACP avant implémentation.
+5. Construire la matrice PRO-01/02/03/05 et lier chaque exigence à un test réellement exécuté.
+6. Réconcilier npm 0.1.1 / manifeste 0.1.2-private ; SBOM, licence et provenance avant toute publication.

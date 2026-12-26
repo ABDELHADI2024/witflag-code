@@ -86,3 +86,23 @@ test('github pull request listing rejects malformed and over-limit pagination re
  assert.equal(page,10);
  await assert.rejects(githubListPullRequests('o/r',{env:{},transport:async()=>json({items:[]})}),/Invalid GitHub response/);
 });
+
+
+test('github rejects redirects without following them or leaking credentials',async()=>{
+ let seen;
+ const transport=async(url,init)=>{seen={url:String(url),redirect:init.redirect,authorization:new Headers(init.headers).get('authorization')};throw TypeError('redirect blocked');};
+ await assert.rejects(githubStatus('o/r',{env:{GITHUB_TOKEN:SECRET},transport}),e=>e.message==='GitHub request unavailable');
+ assert.equal(seen.redirect,'error');
+ assert.equal(seen.authorization,'Bearer '+SECRET);
+});
+
+test('github response reader enforces the 1 MiB limit before JSON parsing',async()=>{
+ let cancelled=false;
+ const body=new ReadableStream({
+  start(controller){controller.enqueue(new Uint8Array(1024*1024));controller.enqueue(new Uint8Array(1));},
+  cancel(){cancelled=true;}
+ });
+ const response=new Response(body,{status:200});
+ await assert.rejects(githubStatus('o/r',{env:{},transport:async()=>response}),e=>e.message==='GitHub response too large');
+ assert.equal(cancelled,true);
+});
