@@ -724,3 +724,13 @@ Aucun PASS n'est extrapolé. Les vérifications non exécutées restent NOT TEST
 4. Établir la matrice normative PRO-01..08 ; spécifier ACP CLI avant implémentation.
 5. Auditer dépendances/SBOM/licences/provenance et résoudre le décalage npm avant toute publication.
 6. Faire activer la protection de main par un administrateur autorisé.
+
+
+## Correctif de validation restore — complément 02:10 UTC
+- HEAD de `main` avant cette note : `b47e6659fdd72ebc2fdddea5abaff303102dabf4`. Le commit `b47e665` ne modifie pas le blob applicatif (blob identique à la correction précédente) ; il confirme la forme finale relue de la validation de backup.
+- Le premier run CLI lancé sur le commit intermédiaire `6352116` (run [51881673051](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51881673051)) a échoué sur Linux et Windows : 2 tests ont échoué par OS. Les logs exacts montrent `Invalid recovery metadata` dans `restore.mjs`, y compris le test d'audit de fichiers et le test de restauration. Cause : erreur d'échappement dans la regex du nom de backup du tout premier commit. Ce résultat n'est pas masqué et ne doit pas être compté PASS.
+- La regex a ensuite été relue caractère par caractère sur le fichier publié ; la version finale est `/^\\.witflag-backup-[a-f0-9-]{36}$/`, soit un point littéral suivi du préfixe attendu et d'un UUID de 36 caractères. La restriction sur contenu courant vide a été supprimée ; le test de restauration d'un contenu vide est présent.
+- Commits intermédiaires `67d20d4` et `67f2ae0` ont été poussés pendant que les jobs étaient encore en attente ; leurs runs CLI 120/121 ont été annulés par le mécanisme de concurrence à une seule exécution en attente. Ce sont des runs cancelled, pas des échecs de test. Cette séquence de publications multiples est un écart de procédure et doit être évitée.
+- Commit test final : `b4ec4e84f5e569540c039348ef531fba3b0552e2`. Son type audit run [51881704988](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51881704988) completed/success ; `tsc --project tsconfig.cli.json --pretty false` success.
+- Son run CLI exact [51881705026](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51881705026) était encore pending au dernier contrôle ; run 119 (sur commit 6352116) gardait son job Chromium en cours. Le test nouveau et la version finale du code restent **NOT TESTED** tant que le run 122 n'a pas démarré et terminé.
+- Le code final sur main a été relu après publication. Ne pas déclarer PRO-04-E clôturé : la restauration nominale y compris contenu vide est implémentée et testée par régression en attente CI ; crash recovery, interruptions et courses filesystem restent NOT TESTED.
