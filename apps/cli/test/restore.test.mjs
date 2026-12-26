@@ -31,3 +31,34 @@ test('restore supports an empty post-edit file',async()=>{
   assert.equal(await readFile(target,'utf8'),'before');
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+
+test('restore rejects symlink, multiply-linked and oversized backups without changing the target',async()=>{
+ const {link,symlink,unlink}=await import('node:fs/promises');
+ const root=await mkdtemp(join(tmpdir(),'witflag-restore-boundaries-'));
+ try{
+  const target=join(root,'app.txt');
+  await writeFile(target,'before');
+  const edit=await replaceWorkspaceFile(root,'app.txt','before','after',{approved:true});
+  const args=[root,'app.txt',basename(edit.backup),edit.beforeHash,edit.afterHash];
+  await writeFile(target,'after');
+
+  const external=join(root,'external.txt');
+  await writeFile(external,'before');
+  await unlink(edit.backup);
+  await symlink(external,edit.backup);
+  await assert.rejects(restoreWorkspaceFile(...args,{approved:true}),/Invalid backup/);
+  assert.equal(await readFile(target,'utf8'),'after');
+  assert.equal(await readFile(external,'utf8'),'before');
+
+  await unlink(edit.backup);
+  await link(external,edit.backup);
+  await assert.rejects(restoreWorkspaceFile(...args,{approved:true}),/Invalid backup/);
+  assert.equal(await readFile(target,'utf8'),'after');
+  await unlink(edit.backup);
+
+  await writeFile(edit.backup,Buffer.alloc(1024*1024+1,0x61));
+  await assert.rejects(restoreWorkspaceFile(...args,{approved:true}),/Invalid backup/);
+  assert.equal(await readFile(target,'utf8'),'after');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
