@@ -1067,3 +1067,32 @@ Prochaines tâches : vérifier la CI de `f6d5ae3...`; ajouter crash/reopen et mu
 4. Définir le contrat API/ACP depuis les exigences de référence avant d'implémenter ; aucune API ne doit être inventée.
 5. Établir la matrice PRO-01/02/03/05 et lier chaque ligne à un test et un SHA réellement exécuté.
 6. Réconcilier version npm/manifeste, licence, SBOM et provenance avant toute release.
+
+
+# Reprise autonome — 2026-12-26 19:06 UTC
+
+## HEAD, CI antérieure et modification publiée
+- Dépôt : `ABDELHADI2024/witflag-code`, branche exclusivement `main`.
+- HEAD documentaire repris : `c21aee4eaeaaff150d5c39da33e273992afa320e`.
+- CI du SHA applicatif `f6d5ae3ae625dd6350ff0de2ee9c3a7f548de282` vérifiée à nouveau : CLI run [51980048636](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51980048636) completed/success ; type audit [51980048674](https://github.com/ABDELHADI2024/witflag-code/actions/runs/51980048674) completed/success.
+- Jobs CLI : Linux `160714185779`, Windows `160714185897`, browser `160714185433`; typecheck `160714185483`. Linux et Windows : 233 tests, 228 PASS, 0 FAIL, 5 SKIPPED. Chromium 1 PASS. TypeScript, packaging, npm pack, installation et smoke checks SUCCESS. ConPTY/DPAPI Windows SUCCESS. Les tests spécifiques Windows sont SKIPPED sur Linux et ne sont pas comptés comme PASS.
+- Nouveau test publié dans `apps/cli/test/sessions.test.mjs`, commit applicatif `76f2b8617bf815ebb38d00bc73eb66da69ec0e9f` : un processus enfant ouvre une session et conserve une révision, le processus parent écrit une révision plus récente, puis l'enfant tente d'écrire son snapshot périmé. Le test exige le rejet `Session changed elsewhere. Reload with /resume` et vérifie que l'historique et les métadonnées du parent restent intacts.
+- Recherche des workflows push exacte pour le nouveau SHA immédiatement après publication : aucun run retourné à cet instant. Le nouveau test est donc **NOT TESTED** jusqu'à l'apparition et la fin d'une CI associée à ce SHA.
+- HEAD documentaire avant ajout de cette entrée : `76f2b8617bf815ebb38d00bc73eb66da69ec0e9f`. Le présent commit ne doit pas être considéré comme une validation applicative.
+
+## Écarts conservés
+- PRO-04-E : restauration nominale, backups dangereux et annulation pré-signalée validés sur SHA antérieurs ; crash au milieu/après rename et races restore/replace multi-processus NOT TESTED.
+- PRO-04-F/G/H/I : client GitHub défensif partiel ; reviews, checks, merge, permissions live, rate-limit/backoff et idempotence complète NOT TESTED.
+- PRO-06 : migration, corruption JSON/meta, limites et stale writer intra-processus validés sur anciens SHA ; nouveau scénario inter-processus ajouté mais NOT TESTED jusqu'à CI.
+- PRO-07 : packaging/install Windows/Linux validés sur SHA antérieurs ; SBOM, provenance, licence/redistribution et recette de publication NOT TESTED. NPM public observé le 2026-12-26 : `@witflag/cli 0.1.1`, manifeste dépôt `0.1.2` et `private:true`. Aucun publish/release.
+- PRO-08 API/ACP : NOT TESTED ; ne pas inventer de contrat sans exigences de référence.
+- PRO-01/02/03/05 : matrice exhaustive exigence→code→test→SHA/preuve non certifiée, NOT TESTED.
+- Sécurité P0 complète, protection administrative de main et recette réelle : NOT TESTED / non certifiées. macOS reporté. V1.0 stable : NO GO.
+
+## Suite
+1. Attendre et vérifier la CI exacte de `76f2b8617bf815ebb38d00bc73eb66da69ec0e9f`, logs Windows/Linux inclus ; corriger tout échec avant d'ajouter d'autres tests sur ce fichier.
+2. Ajouter un harnais de crash recovery de restauration avec arrêt enfant à des points déterministes avant/après backup, temp et rename.
+3. Compléter PRO-04-F/G/H/I selon critères vérifiables et sans mutation live destructive.
+4. Définir PRO-08 API/ACP depuis les exigences de référence, puis tests de contrat.
+5. Construire la matrice PRO-01/02/03/05 et lier chaque exigence à son implémentation, test et SHA CI exact.
+6. Finaliser SBOM, revue de licence, provenance, protection de main et recette réelle avant toute release stable.
