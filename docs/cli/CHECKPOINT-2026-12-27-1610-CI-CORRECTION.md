@@ -70,3 +70,13 @@ Branch: main only.
 - Implementation commit: eddf947f8f2f2f89ca629f27d278351705a18682. New commit CI: see current workflow lookup; NOT TESTED until jobs complete.
 - Public npm lookup on 2026-12-27 still reports @witflag/cli@0.1.1. No package publication attempted.
 - P0 branch protection/signature remain unresolved; no administrative permissions changed. PRO-04-H/I, PRO-06 sustained contention, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP and PRO-01/02/03/05 traceability remain open or NOT TESTED. macOS deferred.
+
+
+## Autonomous follow-up, 2026-12-27 19:06 UTC
+
+- Live repository lookup confirms the default branch is `main`; exact HEAD before this write: `9ad444c5c5be61af3876f80ac58db2b27c155e94`. Repository is public and connected account reports admin/push permission. Branch protection endpoint still reports `protected=false` and required status checks enforcement `off`.
+- Exact SHA `eddf947f8f2f2f89ca629f27d278351705a18682`: CLI run `52149788789` completed SUCCESS; Ubuntu job `161257784269`, Windows job `161257784724`, browser-live job `161257784803` all SUCCESS. Windows-specific npm shim, pseudoconsole first launch and DPAPI steps SUCCESS. Linux correctly skipped Windows-only steps. Type audit run `52149788693`, job `161257784037`, SUCCESS.
+- Added independent PRO-06 contention coverage in `apps/cli/test/sessions-contention.test.mjs`: a child process holds `BEGIN IMMEDIATE` for 350 ms while the session writer attempts a revision update. The test asserts the writer waits, completes within the configured 5-second SQLite busy timeout, and persists the new transcript and metadata. This tests a short lock, not sustained contention or crash/corruption recovery.
+- No application production code changed. The test must not be marked PASS until its exact-SHA Windows and Linux CI completes.
+- Public npm lookup on 2026-12-27 reports `@witflag/cli@0.1.1`; source manifest is `0.1.2` and `private: true`. No publish attempted.
+- PRO-04-H/I branch protection/permissions, PRO-06 sustained contention and corruption recovery, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP, PRO-01/02/03/05 traceability remain open or NOT TESTED. macOS remains deferred. Stable V1.0 remains NO GO.
