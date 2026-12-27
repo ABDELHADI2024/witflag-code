@@ -90,3 +90,12 @@ Branch: main only.
 - Public npm search on 2026-12-27 still reports `@witflag/cli@0.1.1`, published 9 days ago; no publish attempted.
 - Deprecation warnings remain in type-audit install logs: inflight@1.0.6, boolean@3.2.0, lodash.isequal@4.5.0, glob@7.2.3. Origin mapping and full license inventory remain NOT TESTED.
 - Branch protection/signature remain P0. PRO-04-H/I, PRO-06 crash/corruption recovery, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP, PRO-01/02/03/05 traceability remain open or NOT TESTED. macOS deferred. Stable V1.0 NO GO.
+
+## Automated follow-up, 2026-12-27 21:06 UTC
+
+- Live main HEAD before correction: `4a85d301a49cbf5b994ab78a38a08749a912101e`; latest commit search confirmed it was the main tip.
+- Exact sustained-contention SHA `3d0a7c23c1dabd46df253e606f1f4b34ea7c687c`: type audit run `52164367946` SUCCESS; CLI run `52164367912` FAILURE on both Windows job `161304451736` and Ubuntu job `161304451745`. Browser-live job `161304451420` SUCCESS.
+- Exact logs show test `sessions-sustained-contention.test.mjs` failed at line 20 with `Invalid session`. Root cause: initial seed transcript contained only one user message; session validation requires an even-length alternating user/assistant history. This is a test-fixture defect, not evidence of a SQLite locking failure. The 2.2-second contention assertion was not reached.
+- Correction published on main: `0aee6744f1991f6edf15504ef43e93619972c1a5`. The baseline now contains a valid user/assistant pair and metadata revision label `baseline`. No production code changed.
+- The corrected test has no CI result yet: NOT TESTED. The prior failed run remains recorded as FAILURE; it is not relabeled.
+- Public npm lookup on 2026-12-27 still reports `@witflag/cli@0.1.1`; no publish attempted. Branch protection/signature P0, PRO-04-H/I, PRO-06 crash/corruption recovery, PRO-07 SBOM/licences/provenance/clean-machine acceptance, PRO-08 API/ACP and PRO-01/02/03/05 traceability remain open or NOT TESTED. macOS deferred. Stable V1.0 NO GO.
