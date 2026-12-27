@@ -106,3 +106,31 @@ test('github response reader enforces the 1 MiB limit before JSON parsing',async
  await assert.rejects(githubStatus('o/r',{env:{},transport:async()=>response}),e=>e.message==='GitHub response too large');
  assert.equal(cancelled,true);
 });
+
+
+test('github pull request reviews return a safe bounded summary',async()=>{
+ let seen;
+ const transport=async(url,init)=>{seen={url:String(url),authorization:new Headers(init.headers).get('authorization')};return json([{id:9,state:'APPROVED',user:{login:'reviewer'},submitted_at:'2026-12-27T10:00:00Z',commit_id:'a'.repeat(40),html_url:'https://github.com/o/r/pull/7#pullrequestreview-9',body:'private review body'}]);};
+ const {githubListPullRequestReviews}=await import('../src/github.mjs');
+ const out=await githubListPullRequestReviews('o/r',7,{env:{},transport});
+ assert.equal(seen.url,'https://api.github.com/repos/o/r/pulls/7/reviews?per_page=100&page=1');
+ assert.equal(seen.authorization,null);
+ assert.deepEqual(out,[{id:9,user:'reviewer',state:'APPROVED',submitted_at:'2026-12-27T10:00:00Z',commit_id:'a'.repeat(40),html_url:'https://github.com/o/r/pull/7#pullrequestreview-9'}]);
+ assert.ok(!JSON.stringify(out).includes('private review body'));
+});
+
+test('github check runs validate refs and return safe summaries',async()=>{
+ let url;
+ const transport=async(value)=>{url=String(value);return json({total_count:1,check_runs:[{name:'cli-linux',status:'completed',conclusion:'success',started_at:'2026-12-27T10:00:00Z',completed_at:'2026-12-27T10:01:00Z',html_url:'https://github.com/o/r/actions/runs/1',output:{title:'ignored'}}]});};
+ const {githubListCommitChecks}=await import('../src/github.mjs');
+ const out=await githubListCommitChecks('o/r','main',{env:{},transport});
+ assert.equal(url,'https://api.github.com/repos/o/r/commits/main/check-runs?per_page=100&page=1');
+ assert.deepEqual(out,[{name:'cli-linux',status:'completed',conclusion:'success',started_at:'2026-12-27T10:00:00Z',completed_at:'2026-12-27T10:01:00Z',html_url:'https://github.com/o/r/actions/runs/1'}]);
+ for(const ref of ['../main','/main','main.lock','bad?ref']) await assert.rejects(githubListCommitChecks('o/r',ref,{env:{},transport}),/Invalid GitHub ref/);
+});
+
+test('github review and check endpoints reject malformed responses',async()=>{
+ const {githubListPullRequestReviews,githubListCommitChecks}=await import('../src/github.mjs');
+ await assert.rejects(githubListPullRequestReviews('o/r',7,{env:{},transport:async()=>json([{id:0,state:'APPROVED',user:{login:'x'}}])}),/Invalid GitHub response/);
+ await assert.rejects(githubListCommitChecks('o/r','main',{env:{},transport:async()=>json({total_count:1,check_runs:[{name:'bad',status:'unknown'}]})}),/Invalid GitHub response/);
+});
