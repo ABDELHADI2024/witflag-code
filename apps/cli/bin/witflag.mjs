@@ -190,7 +190,7 @@ const outputRaw = (v) => values.json ? process.stdout.write(JSON.stringify(v)) :
     }finally{store.close();}
   }
   else if(positionals[0]==='github'){
-    const {githubStatus,githubListPullRequests,githubViewPullRequest,githubCommentPullRequest}=await import('../src/github.mjs');
+    const {githubStatus,githubListPullRequests,githubViewPullRequest,githubCommentPullRequest,githubListPullRequestReviews,githubListCommitChecks}=await import('../src/github.mjs');
     const signal=AbortSignal.timeout(30000);
     if(positionals[1]==='status'&&positionals.length===2){
       if(!values['allow-read'])throw Error('Explicit --allow-read required');
@@ -201,6 +201,12 @@ const outputRaw = (v) => values.json ? process.stdout.write(JSON.stringify(v)) :
     }else if(positionals[1]==='pr'&&positionals[2]==='view'&&positionals.length===4){
       if(!values['allow-read'])throw Error('Explicit --allow-read required');
       console.log(JSON.stringify(await auditedOperation('github.pr.view',()=>githubViewPullRequest(values.repo,Number(positionals[3]),{signal})),null,2));
+    }else if(positionals[1]==='pr'&&positionals[2]==='reviews'&&positionals.length===4){
+      if(!values['allow-read'])throw Error('Explicit --allow-read required');
+      console.log(JSON.stringify(await auditedOperation('github.pr.reviews',()=>githubListPullRequestReviews(values.repo,Number(positionals[3]),{signal})),null,2));
+    }else if(positionals[1]==='checks'&&positionals.length===3){
+      if(!values['allow-read'])throw Error('Explicit --allow-read required');
+      console.log(JSON.stringify(await auditedOperation('github.checks.list',()=>githubListCommitChecks(values.repo,positionals[2],{signal})),null,2));
     }else if(positionals[1]==='pr'&&positionals[2]==='comment'&&positionals.length===5){
       if(!values['allow-write']||!process.stdin.isTTY||!process.stdout.isTTY){await auditDenied('github.pr.comment');throw Error('GitHub comment requires --allow-write and interactive terminal');}
       const {createInterface}=await import('node:readline/promises');
