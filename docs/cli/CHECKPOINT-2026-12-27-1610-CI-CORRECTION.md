@@ -99,3 +99,14 @@ Branch: main only.
 - Correction published on main: `0aee6744f1991f6edf15504ef43e93619972c1a5`. The baseline now contains a valid user/assistant pair and metadata revision label `baseline`. No production code changed.
 - The corrected test has no CI result yet: NOT TESTED. The prior failed run remains recorded as FAILURE; it is not relabeled.
 - Public npm lookup on 2026-12-27 still reports `@witflag/cli@0.1.1`; no publish attempted. Branch protection/signature P0, PRO-04-H/I, PRO-06 crash/corruption recovery, PRO-07 SBOM/licences/provenance/clean-machine acceptance, PRO-08 API/ACP and PRO-01/02/03/05 traceability remain open or NOT TESTED. macOS deferred. Stable V1.0 NO GO.
+
+
+## Automated follow-up, 2026-12-27 22:06 UTC
+
+- Fresh public npm lookup on 2026-12-27 still reports `@witflag/cli@0.1.1`, published 9 days ago; no package publish attempted.
+- Live GitHub read before this follow-up confirmed `main` HEAD `2bd38eee786489211606dd503619289b1fe78384`, parent `0aee6744f1991f6edf15504ef43e93619972c1a5`.
+- Corrected sustained-contention SHA `0aee6744f1991f6edf15504ef43e93619972c1a5`: CLI workflow `52171533063` completed SUCCESS. Windows job `161327538735` and Ubuntu job `161327539154` both completed SUCCESS; their `npm test`, doctor, terminal doctor, package build, `npm pack`, global install, CLI invocation and archive checksum steps succeeded. Browser-live job `161327539129` SUCCESS. Type audit workflow `52171533066` completed SUCCESS. The prior SHA `3d0a7c23c1dabd46df253e606f1f4b34ea7c687c` remains a recorded FAILURE and is not relabeled.
+- Exact corrected test source confirms a valid alternating user/assistant seed before acquiring the cross-process SQLite lock. The 2.2-second sustained contention scenario is now included in the successful Windows/Linux test workflows. Aggregate TAP totals for this SHA were not extracted: NOT TESTED.
+- Added independent test `apps/cli/test/sessions-busy-timeout.test.mjs` in commit `69d9d632bf5ace4ac9be13cd8dc7b77e55dc5a05`. A second process holds `BEGIN IMMEDIATE` for 6.2 seconds while the writer has the configured 5-second busy timeout. The test asserts that the write fails with SQLITE_BUSY/database-locked, that failure occurs before lock release, and that the previously committed transcript and metadata remain unchanged after the lock holder exits. This test is published but its CI is NOT TESTED.
+- The new busy-timeout test does not change production code. It checks failure atomicity at the configured lock deadline; it is not a test of power-loss durability or filesystem corruption.
+- Branch protection/signature remain P0. PRO-04-H/I, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP, and PRO-01/02/03/05 traceability remain open or NOT TESTED. PRO-06 crash/corruption recovery beyond existing abrupt-exit/rollback tests remains open. macOS deferred. Stable V1.0 NO GO.
