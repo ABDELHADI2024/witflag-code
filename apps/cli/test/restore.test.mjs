@@ -79,3 +79,21 @@ test('restore cancellation leaves the current file and verified backup untouched
   assert.equal(await readFile(edit.backup,'utf8'),'before');
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('restore rejects traversal backup names and malformed hashes before touching the target',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'witflag-restore-metadata-'));
+ try{
+  const target=join(root,'app.txt');
+  await writeFile(target,'after');
+  const validHash='a'.repeat(64);
+  await assert.rejects(
+   restoreWorkspaceFile(root,'app.txt','../outside',validHash,validHash,{approved:true}),
+   /Invalid recovery metadata/
+  );
+  await assert.rejects(
+   restoreWorkspaceFile(root,'app.txt','.witflag-backup-00000000-0000-0000-0000-000000000000','../bad',validHash,{approved:true}),
+   /Invalid recovery metadata/
+  );
+  assert.equal(await readFile(target,'utf8'),'after');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
