@@ -69,3 +69,20 @@ test('restore rejects an oversized backup without changing the target',async()=>
   await rm(root,{recursive:true,force:true});
  }
 });
+
+test('restore rejects a non-UTF-8 backup without changing the target',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'witflag-restore-invalid-utf8-'));
+ try{
+  const target=join(root,'app.txt');
+  await writeFile(target,'before');
+  const edit=await replaceWorkspaceFile(root,'app.txt','before','after',{approved:true});
+  await writeFile(edit.backup,Buffer.from([0xc3,0x28]));
+  await assert.rejects(
+   restoreWorkspaceFile(root,'app.txt',basename(edit.backup),edit.beforeHash,edit.afterHash,{approved:true}),
+   /encoded data|encoding/i
+  );
+  assert.equal(await readFile(target,'utf8'),'after');
+ }finally{
+  await rm(root,{recursive:true,force:true});
+ }
+});
