@@ -47,3 +47,15 @@ Branch: main only.
 - PRO-08 API/ACP NOT TESTED.
 - PRO-01/02/03/05 traceability closure NOT TESTED.
 - macOS deferred.
+
+
+## Follow-up verification, 2026-12-27 17:06 UTC
+
+- Re-read the live `main` branch: HEAD was `515e066253407293072587d7bf6caff52a8db223` before this write. The previous narrative report's claimed later commits were not present on the live branch; this checkpoint uses the actual branch state.
+- Re-read the recovery workflows for exact SHA `d863bbf93459f7aa94cc52c58edde5d852f3b28f`: CLI run `52135109500` completed SUCCESS. Windows job `161211076152`, Ubuntu job `161211076502`, and browser-live job `161211076590` all completed SUCCESS. Both platform jobs passed CLI tests, doctor, terminal doctor, packaging, npm pack, global installation, version/help, workspace listing and archive checksum steps. Windows additionally passed npm shims, pseudoconsole first launch and DPAPI. Linux correctly skipped those three Windows-only checks.
+- Type audit run `52135109516` completed SUCCESS.
+- This confirms the restored GitHub client on SHA `d863bbf`; it does not validate any later unobserved commit.
+- Public npm lookup on 2026-12-27 still reports `@witflag/cli@0.1.1`, published 9 days earlier. Source `apps/cli/package.json` on main is `0.1.2` and `private: true`; no publish attempted.
+- Added one focused regression test: a check with status `in_progress` remains pending even if a premature/nonconforming payload includes conclusion `success`; duplicate check names remain separate entries rather than being silently collapsed.
+- Governance remains P0: live branch endpoint reports `protected=false`, required status checks enforcement `off`; recovery commit metadata is unsigned. No admin setting or permission was changed.
+- PRO-04-H/I, sustained PRO-06 contention/crash recovery, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP, PRO-01/02/03/05 traceability, and macOS remain open or NOT TESTED.

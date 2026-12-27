@@ -47,3 +47,11 @@ test('GitHub check summary rejects malformed input', () => {
     assert.throws(() => githubSummarizeCommitChecks(value), /Invalid GitHub checks/);
   }
 });
+test('GitHub check summary does not let a premature success conclusion override a running status', () => {
+  assert.deepEqual(githubSummarizeCommitChecks([
+    { name: 'build', status: 'in_progress', conclusion: 'success' },
+    { name: 'build', status: 'completed', conclusion: 'success' },
+  ]), {
+    state: 'pending', total: 2, pending: 1, successful: 1, failed: 0, failures: [],
+  });
+});
