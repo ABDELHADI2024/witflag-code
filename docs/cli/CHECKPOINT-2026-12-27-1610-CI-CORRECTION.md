@@ -59,3 +59,14 @@ Branch: main only.
 - Added one focused regression test: a check with status `in_progress` remains pending even if a premature/nonconforming payload includes conclusion `success`; duplicate check names remain separate entries rather than being silently collapsed.
 - Governance remains P0: live branch endpoint reports `protected=false`, required status checks enforcement `off`; recovery commit metadata is unsigned. No admin setting or permission was changed.
 - PRO-04-H/I, sustained PRO-06 contention/crash recovery, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP, PRO-01/02/03/05 traceability, and macOS remain open or NOT TESTED.
+
+
+## Follow-up implementation, 2026-12-27 18:06 UTC
+
+- Live main HEAD before this documentation write: eddf947f8f2f2f89ca629f27d278351705a18682.
+- CI for exact prior HEAD 4d3acc3d25ebcd56a8d65ae1e604d8f8f9d85984: CLI run 52142446537 completed SUCCESS; browser-live, Ubuntu and Windows jobs completed SUCCESS. Ubuntu and Windows both ran npm test, doctor, terminal doctor, package build, npm pack, global install, version/help, workspace listing and checksum steps. Windows additionally passed npm shims, pseudoconsole first launch and DPAPI; Linux correctly skipped Windows-only checks.
+- Type audit run 52142446436 completed SUCCESS; typecheck job completed SUCCESS.
+- Added a read-only CLI command: `witflag github checks summary --repo OWNER/NAME REF --allow-read` (actual positional form: `witflag github checks summary REF --repo OWNER/NAME --allow-read`). It fetches checks, applies the existing fail-closed summary, prints JSON and exits nonzero unless state is success. No write operation or merge is performed.
+- Implementation commit: eddf947f8f2f2f89ca629f27d278351705a18682. New commit CI: see current workflow lookup; NOT TESTED until jobs complete.
+- Public npm lookup on 2026-12-27 still reports @witflag/cli@0.1.1. No package publication attempted.
+- P0 branch protection/signature remain unresolved; no administrative permissions changed. PRO-04-H/I, PRO-06 sustained contention, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP and PRO-01/02/03/05 traceability remain open or NOT TESTED. macOS deferred.
