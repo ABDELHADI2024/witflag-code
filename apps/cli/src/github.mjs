@@ -153,3 +153,64 @@ export async function githubCommentPullRequest(repoValue, number, commentBody, {
   if (!data || typeof data !== 'object') throw Error('Invalid GitHub response');
   return { id: data.id ?? null, html_url: data.html_url ?? null };
 }
+
+
+function validGitHubRef(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 255 &&
+    /^[A-Za-z0-9._/-]+$/.test(value) && !value.includes('..') &&
+    !value.startsWith('/') && !value.endsWith('/') && !value.endsWith('.lock');
+}
+
+export async function githubListPullRequestReviews(repoValue, number, { env = process.env, transport, signal } = {}) {
+  const repo = parseRepo(repoValue);
+  if (!validPullNumber(number)) throw Error('Invalid pull request number');
+  const token = resolveGitHubToken(env);
+  const all = [];
+  for (let page = 1; page <= 10; page++) {
+    const data = await githubRequest(repoPath(repo) + '/pulls/' + number + '/reviews?per_page=100&page=' + page, { token, transport, signal });
+    if (!Array.isArray(data) || data.length > 100 || data.some(review =>
+      !review || typeof review !== 'object' || Array.isArray(review) ||
+      !Number.isSafeInteger(review.id) || review.id <= 0 ||
+      typeof review.state !== 'string' || typeof review.user?.login !== 'string'
+    )) throw Error('Invalid GitHub response');
+    all.push(...data);
+    if (data.length < 100) break;
+    if (page === 10) throw Error('Too many GitHub pull request reviews');
+  }
+  return all.map(review => ({
+    id: review.id,
+    user: review.user.login,
+    state: review.state,
+    submitted_at: typeof review.submitted_at === 'string' ? review.submitted_at : null,
+    commit_id: typeof review.commit_id === 'string' ? review.commit_id : null,
+    html_url: typeof review.html_url === 'string' ? review.html_url : null,
+  }));
+}
+
+export async function githubListCommitChecks(repoValue, ref, { env = process.env, transport, signal } = {}) {
+  const repo = parseRepo(repoValue);
+  if (!validGitHubRef(ref)) throw Error('Invalid GitHub ref');
+  const token = resolveGitHubToken(env);
+  const all = [];
+  for (let page = 1; page <= 10; page++) {
+    const data = await githubRequest(repoPath(repo) + '/commits/' + encodeURIComponent(ref) + '/check-runs?per_page=100&page=' + page, { token, transport, signal });
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        !Number.isSafeInteger(data.total_count) || !Array.isArray(data.check_runs) ||
+        data.check_runs.length > 100 || data.check_runs.some(check =>
+          !check || typeof check !== 'object' || Array.isArray(check) ||
+          typeof check.name !== 'string' || !['queued','in_progress','completed'].includes(check.status) ||
+          (check.conclusion !== null && check.conclusion !== undefined && typeof check.conclusion !== 'string')
+        )) throw Error('Invalid GitHub response');
+    all.push(...data.check_runs);
+    if (all.length >= data.total_count || data.check_runs.length < 100) break;
+    if (page === 10) throw Error('Too many GitHub check runs');
+  }
+  return all.map(check => ({
+    name: check.name,
+    status: check.status,
+    conclusion: typeof check.conclusion === 'string' ? check.conclusion : null,
+    started_at: typeof check.started_at === 'string' ? check.started_at : null,
+    completed_at: typeof check.completed_at === 'string' ? check.completed_at : null,
+    html_url: typeof check.html_url === 'string' ? check.html_url : null,
+  }));
+}
