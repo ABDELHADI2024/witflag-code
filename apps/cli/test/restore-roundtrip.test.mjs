@@ -52,3 +52,20 @@ test('restore rejects a hard-linked backup without changing the target',async()=
   await rm(root,{recursive:true,force:true});
  }
 });
+
+test('restore rejects an oversized backup without changing the target',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'witflag-restore-oversized-'));
+ try{
+  const target=join(root,'app.txt');
+  await writeFile(target,'before');
+  const edit=await replaceWorkspaceFile(root,'app.txt','before','after',{approved:true});
+  await writeFile(edit.backup,Buffer.alloc(1048577,0x61));
+  await assert.rejects(
+   restoreWorkspaceFile(root,'app.txt',basename(edit.backup),edit.beforeHash,edit.afterHash,{approved:true}),
+   /Invalid backup/
+  );
+  assert.equal(await readFile(target,'utf8'),'after');
+ }finally{
+  await rm(root,{recursive:true,force:true});
+ }
+});
