@@ -32,3 +32,23 @@ test('restore preserves the original recovery point and creates a reversible rol
   await rm(root,{recursive:true,force:true});
  }
 });
+
+test('restore rejects a hard-linked backup without changing the target',async()=>{
+ const {link}=await import('node:fs/promises');
+ const {randomUUID}=await import('node:crypto');
+ const root=await mkdtemp(join(tmpdir(),'witflag-restore-hardlink-'));
+ try{
+  const target=join(root,'app.txt');
+  await writeFile(target,'before');
+  const edit=await replaceWorkspaceFile(root,'app.txt','before','after',{approved:true});
+  const alias='.witflag-backup-'+randomUUID();
+  await link(edit.backup,join(root,alias));
+  await assert.rejects(
+   restoreWorkspaceFile(root,'app.txt',alias,edit.beforeHash,edit.afterHash,{approved:true}),
+   /Invalid backup/
+  );
+  assert.equal(await readFile(target,'utf8'),'after');
+ }finally{
+  await rm(root,{recursive:true,force:true});
+ }
+});
