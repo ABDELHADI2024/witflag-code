@@ -71,8 +71,16 @@ test('session write fails closed after busy_timeout and preserves the committed 
       child.once('exit', (code, signal) => { clearTimeout(timer); resolve({code, signal}); });
     });
     assert.equal(exit.code, 0, stderr);
+    // The failed write must not advance the in-memory optimistic revision.
     assert.deepEqual(session.load(), committed);
     assert.deepEqual(session.meta, {revision: 'committed'});
+    const retry = [
+      {role: 'user', content: 'retry request'},
+      {role: 'assistant', content: 'retry committed'}
+    ];
+    session.save(retry, {revision: 'retry-after-busy'});
+    assert.deepEqual(session.load(), retry);
+    assert.deepEqual(session.meta, {revision: 'retry-after-busy'});
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) child.kill();
     store?.close();
