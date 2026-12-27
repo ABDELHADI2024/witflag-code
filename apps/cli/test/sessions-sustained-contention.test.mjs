@@ -17,7 +17,7 @@ test('session writer survives sustained cross-process SQLite contention without 
     store = openSessions(path, root);
     const session = store.bind('sustained', 'openai', 'model');
     session.load();
-    session.save([{ role: 'user', content: 'baseline' }], { revision: 0 });
+    session.save([{ role: 'user', content: 'baseline request' }, { role: 'assistant', content: 'baseline response' }], { revision: 'baseline' });
 
     const source = `
       import { DatabaseSync } from 'node:sqlite';
