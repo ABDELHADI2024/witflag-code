@@ -276,3 +276,41 @@ test('committed session survives abrupt child-process exit and database reopen',
   await rm(root,{recursive:true,force:true});
  }
 });
+
+test('uncommitted SQLite session update is rolled back after abrupt child-process exit',async()=>{
+ const {spawn}=await import('node:child_process');
+ const root=await mkdtemp(join(tmpdir(),'wit-session-uncommitted-exit-'));
+ const path=join(root,'chat.db');
+ let store,child;
+ const initial=[{role:'user',content:'committed request'},{role:'assistant',content:'committed response'}];
+ try{
+  store=openSessions(path,root);
+  const session=store.bind('rollback-uncommitted','openai','model');
+  session.load();
+  session.save(initial,{checkpoint:'committed'});
+  store.close();store=undefined;
+  const source=[
+   "import {DatabaseSync} from 'node:sqlite';",
+   "const [path,project]=process.argv.slice(1);",
+   "const db=new DatabaseSync(path);",
+   "db.exec('BEGIN IMMEDIATE');",
+   "db.prepare('UPDATE cli_sessions SET history=?,meta=?,revision=revision+1 WHERE project=? AND id=?').run(JSON.stringify([{role:'user',content:'uncommitted'},{role:'assistant',content:'must rollback'}]),JSON.stringify({checkpoint:'uncommitted'}),project,'rollback-uncommitted');",
+   "process.exit(74);"
+  ].join('\n');
+  child=spawn(process.execPath,['--input-type=module','-e',source,path,root],{stdio:'ignore'});
+  const exit=await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{child.kill();reject(Error('Child process timed out'));},15000);
+   child.once('error',error=>{clearTimeout(timer);reject(error);});
+   child.once('exit',(code,signal)=>{clearTimeout(timer);resolve({code,signal});});
+  });
+  assert.equal(exit.code,74);
+  store=openSessions(path,root);
+  const reopened=store.bind('rollback-uncommitted','openai','model');
+  assert.deepEqual(reopened.load(),initial);
+  assert.deepEqual(reopened.meta,{checkpoint:'committed'});
+ }finally{
+  if(child&&child.exitCode===null)child.kill();
+  store?.close();
+  await rm(root,{recursive:true,force:true});
+ }
+});
