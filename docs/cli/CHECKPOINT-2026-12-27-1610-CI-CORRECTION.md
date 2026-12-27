@@ -80,3 +80,13 @@ Branch: main only.
 - No application production code changed. The test must not be marked PASS until its exact-SHA Windows and Linux CI completes.
 - Public npm lookup on 2026-12-27 reports `@witflag/cli@0.1.1`; source manifest is `0.1.2` and `private: true`. No publish attempted.
 - PRO-04-H/I branch protection/permissions, PRO-06 sustained contention and corruption recovery, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP, PRO-01/02/03/05 traceability remain open or NOT TESTED. macOS remains deferred. Stable V1.0 remains NO GO.
+
+## Automated verification, 2026-12-27 20:06 UTC
+
+- Exact HEAD before the new test was `9d51cb71fad3d1a0a62e8d4feccd9eb67d01d5fd`; live GitHub commit search showed it was the latest main commit. Its parent is `9ad444c5c5be61af3876f80ac58db2b27c155e94`.
+- Exact SHA `9d51cb71fad3d1a0a62e8d4feccd9eb67d01d5fd`: CLI run `52157186923` completed SUCCESS. Windows job `161281472676`: 251 tests, 246 pass, 0 fail, 5 skipped; contention test `ok 208`. Linux job `161281472704`: same 251/246/0/5 and `ok 208`. Browser-live job `161281472426`: 1 pass, 0 fail. Type audit run `52157186924`, job `161281472343`: SUCCESS. Windows additionally passed npm shims, pseudoconsole first launch and DPAPI; Linux skipped those Windows-only steps.
+- Artifact checksums: Windows zip SHA-256 `d845a636ff562a2a51e929cbcf22d6b5e8e94eec8e7a40327fb05d4b8d792b72`; Ubuntu zip SHA-256 `4e1a555bdab88a381010d4c7232c8f5657c42c403181f54f8b9f9b09581de27d`. Packaging evidence only, not clean-machine customer acceptance.
+- Added `apps/cli/test/sessions-sustained-contention.test.mjs` on main in commit `3d0a7c23c1dabd46df253e606f1f4b34ea7c687c`. It holds a cross-process SQLite `BEGIN IMMEDIATE` lock for 2.2 seconds and asserts the writer waits, completes within the 5-second busy timeout, and persists the newest transcript and metadata. This new test has no CI result yet: NOT TESTED.
+- Public npm search on 2026-12-27 still reports `@witflag/cli@0.1.1`, published 9 days ago; no publish attempted.
+- Deprecation warnings remain in type-audit install logs: inflight@1.0.6, boolean@3.2.0, lodash.isequal@4.5.0, glob@7.2.3. Origin mapping and full license inventory remain NOT TESTED.
+- Branch protection/signature remain P0. PRO-04-H/I, PRO-06 crash/corruption recovery, PRO-07 SBOM/licence/provenance/clean-machine acceptance, PRO-08 API/ACP, PRO-01/02/03/05 traceability remain open or NOT TESTED. macOS deferred. Stable V1.0 NO GO.
