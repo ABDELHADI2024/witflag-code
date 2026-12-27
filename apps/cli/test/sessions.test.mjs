@@ -234,3 +234,45 @@ test('stale session writer in a separate Node process cannot overwrite a newer r
   await rm(root,{recursive:true,force:true});
  }
 });
+
+
+test('committed session survives abrupt child-process exit and database reopen',async()=>{
+ const {spawn}=await import('node:child_process');
+ const root=await mkdtemp(join(tmpdir(),'wit-session-abrupt-exit-'));
+ const path=join(root,'chat.db');
+ let child;
+ try{
+  const moduleUrl=new URL('../src/sessions.mjs',import.meta.url).href;
+  const source=\`
+   import {openSessions} from \${JSON.stringify(moduleUrl)};
+   const [dbPath,workspace]=process.argv.slice(1);
+   const store=openSessions(dbPath,workspace);
+   const session=store.bind('crash-committed','openai','model');
+   session.load();
+   session.save(
+    [{role:'user',content:'durable request'},{role:'assistant',content:'durable response'}],
+    {checkpoint:'committed-before-exit'}
+   );
+   process.exit(73);
+  \`;
+  child=spawn(process.execPath,['--input-type=module','-e',source,path,root],{stdio:'ignore'});
+  const exit=await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{child.kill();reject(Error('Child process timed out'));},15000);
+   child.once('error',error=>{clearTimeout(timer);reject(error);});
+   child.once('exit',(code,signal)=>{clearTimeout(timer);resolve({code,signal});});
+  });
+  assert.equal(exit.code,73);
+  const reopened=openSessions(path,root);
+  try{
+   const session=reopened.bind('crash-committed','openai','model');
+   assert.deepEqual(session.load(),[
+    {role:'user',content:'durable request'},
+    {role:'assistant',content:'durable response'}
+   ]);
+   assert.deepEqual(session.meta,{checkpoint:'committed-before-exit'});
+  }finally{reopened.close();}
+ }finally{
+  if(child&&child.exitCode===null)child.kill();
+  await rm(root,{recursive:true,force:true});
+ }
+});
