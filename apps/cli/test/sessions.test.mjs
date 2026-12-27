@@ -243,8 +243,8 @@ test('committed session survives abrupt child-process exit and database reopen',
  let child;
  try{
   const moduleUrl=new URL('../src/sessions.mjs',import.meta.url).href;
-  const source=\`
-   import {openSessions} from \${JSON.stringify(moduleUrl)};
+  const source=`
+   import {openSessions} from ${JSON.stringify(moduleUrl)};
    const [dbPath,workspace]=process.argv.slice(1);
    const store=openSessions(dbPath,workspace);
    const session=store.bind('crash-committed','openai','model');
@@ -254,7 +254,7 @@ test('committed session survives abrupt child-process exit and database reopen',
     {checkpoint:'committed-before-exit'}
    );
    process.exit(73);
-  \`;
+  `;
   child=spawn(process.execPath,['--input-type=module','-e',source,path,root],{stdio:'ignore'});
   const exit=await new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>{child.kill();reject(Error('Child process timed out'));},15000);
