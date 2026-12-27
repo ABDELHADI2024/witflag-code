@@ -1,0 +1,49 @@
+# WITFLAG CLI — CI correction checkpoint, 2026-12-27 16:10 UTC
+
+Repository: ABDELHADI2024/witflag-code
+Branch: main only.
+
+## Exact incident and correction
+
+- At 16:06, the check aggregation helper was first written through the GitHub Contents update API using replacement content rather than the full prior file. This accidentally replaced the existing `apps/cli/src/github.mjs` module with only the helper.
+- Exact failing run: CLI workflow `52134967663`, Ubuntu job `161210280946`. The test log proves `test/github.test.mjs` failed at module import: `does not provide an export named 'githubCommentPullRequest'`. Aggregate TAP: 231 tests, 225 pass, 1 fail (the failing file-level test), 5 skipped.
+- The type audit for helper SHA `27aedb1f1d4aca68a54f953ab1867c2cb96f2b5b` passed (`52134967619`), but that does not override the runtime test failure.
+- Recovery: fetched the original complete `github.mjs` from commit `c46b6da24c72b7520cdef470a1ee60ee59557018`, verified main still pointed at `cb8063d99a3c06305bb3a2775a9de085cf6c5ba2`, then restored the complete client and appended the aggregation helper in one replacement.
+- Recovery commit: `d863bbf93459f7aa94cc52c58edde5d852f3b28f`.
+- Post-recovery branch read confirmed that exact SHA as main HEAD before this checkpoint commit.
+- This incident is not hidden or counted as PASS.
+
+## Current code and tests
+
+- `github.mjs` contains the original repository status, PR list/view/comment operations, review/check readers, plus `githubSummarizeCommitChecks`.
+- `apps/cli/test/github-check-summary.test.mjs` adds tests for success/neutral/skipped, queued/in-progress, failing/missing conclusions, empty input, and malformed input.
+- Test commit: `63262f557549d1655215e5ec5fb25dae96a9cfe8`.
+- Recovery commit: `d863bbf93459f7aa94cc52c58edde5d852f3b28f`.
+
+## Exact CI status at checkpoint
+
+- Failing pre-recovery CLI run `52134967663`: Ubuntu job `161210280946` FAILED because the client module had been replaced; Windows job and browser-live were still in progress at last read. Do not label this SHA green.
+- Type audit `52134967619`: SUCCESS.
+- CLI run `52134989095` for the test commit: QUEUED at last read; exact-SHA test result NOT TESTED.
+- Type audit `52134989016` for the test commit: SUCCESS.
+- Recovery SHA `d863bbf93459f7aa94cc52c58edde5d852f3b28f`: CLI run `52135109500` PENDING; type audit `52135109516` QUEUED. No PASS yet for the restored file plus helper tests.
+- No in-progress workflow was cancelled.
+
+## Governance / release
+
+- Live branch endpoint still reports `protected=false`, required status checks enforcement `off`.
+- Recovery commit metadata is unsigned (`verified=false`, reason `unsigned`).
+- These remain P0 governance blockers; no permission bypass or settings mutation was performed.
+- npm public lookup on 2026-12-27: `@witflag/cli@0.1.1`; source manifest is `0.1.2`, private. No release published.
+- Stable V1.0 remains NO GO.
+
+## Remaining
+
+- Await exact recovery SHA CI and inspect all Windows/Linux/browser/type logs.
+- If any test failure remains, fix it and rerun on main.
+- PRO-04-H/I guarded merge/rules/permissions remain incomplete.
+- PRO-06 sustained contention and corruption recovery NOT TESTED.
+- PRO-07 SBOM, transitive license inventory, provenance/signature and clean-machine acceptance NOT TESTED.
+- PRO-08 API/ACP NOT TESTED.
+- PRO-01/02/03/05 traceability closure NOT TESTED.
+- macOS deferred.
