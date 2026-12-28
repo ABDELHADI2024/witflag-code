@@ -21,7 +21,8 @@ export function validateCliSbom({ manifestPath = 'package.json', sbomPath = 'wit
     components.add(component.name);
     const licenses = component.licenses;
     const declared = Array.isArray(licenses) && licenses.some(entry =>
-      Boolean(entry?.license?.id || entry?.license?.name || entry?.expression)
+      (typeof entry?.license?.id === 'string' && entry.license.id.trim().length > 0) ||
+      (typeof entry?.expression === 'string' && entry.expression.trim().length > 0)
     );
     if (!declared) unlicensed.push(`${component.name}@${component.version}`);
   }
@@ -42,13 +43,15 @@ function selfTest() {
     const component = { name: 'example', version: '1.0.0', licenses: [{ license: { id: 'MIT' } }] };
     fs.writeFileSync(sbomPath, JSON.stringify({ bomFormat: 'CycloneDX', components: [component] }));
     validateCliSbom({ manifestPath, sbomPath, licensePath });
-    fs.writeFileSync(sbomPath, JSON.stringify({ bomFormat: 'CycloneDX', components: [{ ...component, licenses: [] }] }));
-    let rejected = false;
-    try { validateCliSbom({ manifestPath, sbomPath, licensePath }); } catch (error) {
-      rejected = /without declared license/.test(error.message);
+    for (const invalidLicenses of [[], [{ license: { name: 'MIT' } }]]) {
+      fs.writeFileSync(sbomPath, JSON.stringify({ bomFormat: 'CycloneDX', components: [{ ...component, licenses: invalidLicenses }] }));
+      let rejected = false;
+      try { validateCliSbom({ manifestPath, sbomPath, licensePath }); } catch (error) {
+        rejected = /without declared license/.test(error.message);
+      }
+      if (!rejected) throw new Error('Self-test failed: component without an SPDX ID or expression was accepted');
     }
-    if (!rejected) throw new Error('Self-test failed: unlicensed component was accepted');
-    console.log('CLI SBOM validator self-test: 2 cases passed');
+    console.log('CLI SBOM validator self-test: 3 cases passed');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
