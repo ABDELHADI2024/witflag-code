@@ -31,7 +31,14 @@ export async function registerServer(registry:ToolRegistry,id:string,port:McpPor
   });
   if(new Set(entries.map(e=>e.name)).size!==entries.length)throw Error("Duplicate tool");
   for(const e of entries)registry.register({id:source+"."+e.name,source,description:e.description,permission:"mcp.call"},input=>!!input&&typeof input==="object"&&!Array.isArray(input)&&JSON.stringify(input).length<=32000&&!!e.validate(input),async(input,signal)=>port.callTool(e.name,input as Record<string,unknown>,signal));
-  return {source,async disconnect(){registry.disable(source);await port.close();}};
+  let closing:Promise<void>|undefined;
+  return {source,async disconnect(){
+   if(!closing){
+    registry.disable(source);
+    closing=Promise.resolve().then(()=>port.close());
+   }
+   await closing;
+  }};
  }catch(error){
   registry.disable(source);
   try{await port.close();}catch{/* Preserve the registration error. */}

@@ -102,3 +102,16 @@ test("disconnect removes all tools from the server source",async()=>{
  await session.disconnect();
  assert.equal(registry.list().length,0);
 });
+
+
+test("disconnect is idempotent and closes the transport only once",async()=>{
+ const registry=new ToolRegistry();
+ let closed=0;
+ const session=await registerServer(registry,"idempotent",{...port(),close:async()=>{closed++;}},new Set(["read"]));
+ assert.equal(registry.list().length,1);
+ await Promise.all([session.disconnect(),session.disconnect(),session.disconnect()]);
+ assert.equal(registry.list().length,0);
+ assert.equal(closed,1);
+ await session.disconnect();
+ assert.equal(closed,1);
+});
