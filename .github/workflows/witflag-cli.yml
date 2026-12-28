@@ -36,6 +36,8 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund
           npm sbom --sbom-format=cyclonedx > witflag-cli.cdx.json
           node -e "const fs=require('node:fs');const bom=JSON.parse(fs.readFileSync('witflag-cli.cdx.json','utf8'));if(bom.bomFormat!=='CycloneDX'||!Array.isArray(bom.components)||bom.components.length===0)throw new Error('Invalid or empty CLI SBOM');console.log('CycloneDX components:',bom.components.length)"
+          node ../../scripts/validate-cli-sbom.mjs --self-test
+          node ../../scripts/validate-cli-sbom.mjs
       - run: npm pack
         working-directory: dist/witflag-cli
       - shell: bash
