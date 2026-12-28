@@ -308,6 +308,14 @@ test('uncommitted SQLite session update is rolled back after abrupt child-proces
   const reopened=store.bind('rollback-uncommitted','openai','model');
   assert.deepEqual(reopened.load(),initial);
   assert.deepEqual(reopened.meta,{checkpoint:'committed'});
+  const integrityDb=new DatabaseSync(path);
+  try{
+   assert.equal(integrityDb.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+   const row=integrityDb.prepare('SELECT revision,history,meta FROM cli_sessions WHERE project=? AND id=?').get(root,'rollback-uncommitted');
+   assert.equal(row.revision,1,'the uncommitted revision increment must roll back');
+   assert.equal(row.history,JSON.stringify(initial),'the uncommitted transcript must not survive');
+   assert.equal(row.meta,JSON.stringify({checkpoint:'committed'}),'the committed metadata must remain atomic');
+  }finally{integrityDb.close();}
  }finally{
   if(child&&child.exitCode===null)child.kill();
   store?.close();
