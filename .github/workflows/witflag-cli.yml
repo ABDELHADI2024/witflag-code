@@ -33,7 +33,7 @@ jobs:
       - name: Generate CLI-only CycloneDX SBOM from the distributable manifest
         working-directory: dist/witflag-cli
         run: |
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm install --ignore-scripts --no-audit --no-fund
           npm sbom --sbom-format=cyclonedx > witflag-cli.cdx.json
           node -e "const fs=require('node:fs');const bom=JSON.parse(fs.readFileSync('witflag-cli.cdx.json','utf8'));if(bom.bomFormat!=='CycloneDX'||!Array.isArray(bom.components)||bom.components.length===0)throw new Error('Invalid or empty CLI SBOM');console.log('CycloneDX components:',bom.components.length)"
       - run: npm pack
