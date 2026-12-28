@@ -135,3 +135,15 @@ Branch: main only.
 - API/ACP source paths queried at `apps/cli/src/server.mjs` and `apps/cli/src/acp.mjs` returned 404. This does not prove no API/ACP implementation exists elsewhere; repository-wide implementation mapping remains NOT TESTED. PRO-08 is not certified.
 - PRO-04-H/I remain incomplete. The latest documented governance evidence still reports `protected=false` and required status checks enforcement off; direct branch-protection access previously returned HTTP 403. No administrative setting was changed. Commit signatures remain unverified.
 - PRO-07 SBOM, complete transitive license inventory, provenance/signature, and clean-machine acceptance remain NOT TESTED. PRO-01/02/03/05 traceability closure remains NOT TESTED. macOS deferred. Stable V1.0 remains NO GO.
+
+
+## Automated supply-chain precheck, 2026-12-28 01:06 UTC
+
+- Fresh GitHub commit search confirmed main HEAD before this write: `eca0acde58fc307821017cff13fb3533f001cc7e`. The exact-SHA CI lookup for documentation-only commit `eca0acde` returned no associated workflow runs; this commit is NOT TESTED by CI.
+- Fresh public npm lookup on 2026-12-28 reports `@witflag/cli@0.1.1`, public, last published 9 days ago. Source `apps/cli/package.json` is version `0.1.2`, `private: true`; no publish attempted.
+- Parsed root `package-lock.json` directly from main; blob SHA `dd2aae7daa8475f331748c3684da1e41dfed04ca`. The monorepo lock contains 491 external `node_modules/` install entries excluding 35 first-party `@witflag/*` workspace links. All 491 external entries declare a license metadata value. Counts: MIT 406, ISC 43, BSD-2-Clause 7, Apache-2.0 9, BlueOak-1.0.0 9, BSD-3-Clause 11, Python-2.0 1, WTFPL OR ISC 1, WTFPL 1, 0BSD 1, MIT OR CC0-1.0 1, WTFPL OR MIT 1.
+- The 35 first-party workspace packages have no license field in the lockfile. Root LICENSE is proprietary and grants no general redistribution rights. The metadata inventory does not prove legal compliance or contain licence texts. It includes Desktop and development dependencies and is NOT a CLI-only SBOM.
+- Published precheck: `docs/cli/DEPENDENCY-LICENSE-PRECHECK-2026-12-28.md`, commit `66fd184d037b8ccab3292289ca61a6d163967448`. The new file was read back from main and its content verified. Workflow lookup for this documentation-only SHA returned no runs: NOT TESTED by CI.
+- PRO-07 remains OPEN: CLI runtime dependency closure, SPDX/CycloneDX SBOM, notices/licence-text review, first-party distribution terms, vulnerability audit, provenance/signature, and clean-machine Windows/Linux acceptance NOT TESTED. No package, dependency, version, or lockfile was changed.
+- Latest main HEAD after publication was independently confirmed by recent-commit search as `66fd184d037b8ccab3292289ca61a6d163967448`.
+- PRO-04-H/I governance remains blocked by unavailable administrative branch-protection access; no setting changed. PRO-08 API/ACP mapping and implementation remain NOT TESTED. PRO-01/02/03/05 traceability closure remains NOT TESTED. macOS deferred. Stable V1.0 remains NO GO.
