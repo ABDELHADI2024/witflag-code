@@ -147,3 +147,27 @@ Branch: main only.
 - PRO-07 remains OPEN: CLI runtime dependency closure, SPDX/CycloneDX SBOM, notices/licence-text review, first-party distribution terms, vulnerability audit, provenance/signature, and clean-machine Windows/Linux acceptance NOT TESTED. No package, dependency, version, or lockfile was changed.
 - Latest main HEAD after publication was independently confirmed by recent-commit search as `66fd184d037b8ccab3292289ca61a6d163967448`.
 - PRO-04-H/I governance remains blocked by unavailable administrative branch-protection access; no setting changed. PRO-08 API/ACP mapping and implementation remain NOT TESTED. PRO-01/02/03/05 traceability closure remains NOT TESTED. macOS deferred. Stable V1.0 remains NO GO.
+
+
+## Automated continuation, 2026-12-28 02:06 UTC
+
+- Fresh GitHub commit search confirms the latest main commit before this checkpoint update: `7998e561b89cbc6dee538846f7845c67a93787d5` (message: docs(cli): checkpoint supply-chain licence precheck). The immediately preceding application commit remains `6bf3e1e0368eae3e0b8c243e6225b66ec9ccbec0`; the two intervening commits are documentation-only licence precheck and checkpoint commits.
+- Exact application SHA `6bf3e1e0368eae3e0b8c243e6225b66ec9ccbec0`: fresh GitHub Actions lookup for event `push` returns CLI run `52185673645` and type-audit run `52185673659`, both completed with conclusion SUCCESS. This is the last verified application SHA; do not attribute those checks to later documentation-only HEAD `7998e561b89cbc6dee538846f7845c67a93787d5`.
+- Exact latest documentation HEAD `7998e561b89cbc6dee538846f7845c67a93787d5`: workflow-run lookup for event `push` returned no associated workflow runs. CI for this documentation-only HEAD is NOT TESTED / no run found.
+- Re-read `apps/cli/package.json`: version `0.1.2`, `private: true`, no direct npm dependencies, Node >=22.18.0. The CLI imports first-party workspace modules, so a CLI-only runtime dependency closure cannot be inferred from this manifest alone.
+- Re-read the supply-chain precheck: root lockfile metadata covers 491 external install entries and 35 first-party workspace links, but it is monorepo-wide, not a CLI production SBOM. First-party package licensing terms, notices, actual licence texts, vulnerability results, provenance and clean-machine acceptance remain open.
+- Fresh public npm search on 2026-12-28 still lists `@witflag/cli@0.1.1`, public, last published 9 days ago. No publish attempted.
+- PR inventory re-read: #19 and #22–#33 remain open; the Task Agent PR chain #30/#31/#33 remains stacked. No PR merged, retargeted or modified.
+- PRO-04-H/I remain incomplete. No authorized branch-protection/ruleset write was attempted in this run; previous direct branch-protection access returned HTTP 403. Protection state for the live branch was not re-read in this run: NOT TESTED. Do not repeat a historical `protected=false` value as a fresh observation.
+- PRO-06 contention, sustained lock, busy-timeout and same-session retry coverage remain validated only on their recorded exact application SHAs and CI runs. Power-loss durability, physical corruption and long soak remain NOT TESTED.
+- PRO-08 API/ACP repository-wide mapping and implementation remain NOT TESTED. PRO-01/02/03/05 traceability closure remains NOT TESTED. macOS remains deferred. Stable V1.0 remains NO GO.
+- No application source, package manifest, dependency, lockfile, release, old repository or Desktop file was changed in this run. No secrets or permissions were modified.
+
+## Next actions
+
+1. Map the CLI runtime workspace dependency closure from actual imports and workspace manifests; generate a CLI-only SPDX or CycloneDX SBOM and validate it with an independent parser.
+2. Review first-party package licensing policy and third-party notices before any distribution decision.
+3. Map existing API/ACP code repository-wide before implementation; add contract tests only after identifying the actual entry points and protocol version.
+4. Reconcile PRO-01/02/03/05 requirement IDs against source/tests/docs and mark each PASS only with an exact executable proof; otherwise retain NOT TESTED.
+5. Obtain an authorized GitHub administration capability for branch rules and required checks; do not bypass repository permissions.
+6. Preserve the existing stacked PR order; do not merge #19 or #22–#33 without their dependency and maintainer review.
