@@ -115,3 +115,20 @@ test("disconnect is idempotent and closes the transport only once",async()=>{
  await session.disconnect();
  assert.equal(closed,1);
 });
+
+
+test("disconnect disables tools before a pending transport close settles",async()=>{
+ const registry=new ToolRegistry();
+ let release!:()=>void,closeStarted!:()=>void,closed=0;
+ const pending=new Promise<void>(resolve=>{release=resolve;});
+ const started=new Promise<void>(resolve=>{closeStarted=resolve;});
+ const session=await registerServer(registry,"slow-close",{...port(),close:async()=>{closed++;closeStarted();await pending;}},new Set(["read"]));
+ const first=session.disconnect();
+ await started;
+ assert.equal(registry.list().length,0);
+ const second=session.disconnect();
+ assert.equal(closed,1);
+ release();
+ await Promise.all([first,second]);
+ assert.equal(closed,1);
+});
