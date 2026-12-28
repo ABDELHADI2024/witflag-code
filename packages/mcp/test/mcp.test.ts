@@ -132,3 +132,28 @@ test("disconnect disables tools before a pending transport close settles",async(
  await Promise.all([first,second]);
  assert.equal(closed,1);
 });
+
+test("rejects malformed discovery pages before exposing remote tools",async()=>{
+ for(const page of [
+  null,
+  {},
+  {tools:null},
+  {tools:[null]},
+  {tools:[{name:"../escape",inputSchema:schema}]},
+  {tools:[{name:"read",inputSchema:[]}]},
+  {tools:[{name:"read",inputSchema:schema,description:42}]},
+ ]){
+  await assert.rejects(listPages(async()=>page as never));
+ }
+});
+
+test("rejects malformed cursors rather than silently ending discovery",async()=>{
+ for(const nextCursor of [42,{},[]]){
+  await assert.rejects(listPages(async()=>({tools:[],nextCursor} as never)),/Invalid discovery cursor/);
+ }
+});
+
+test("accepts an empty terminal cursor",async()=>{
+ const tools=await listPages(async()=>({tools:[{name:"read",inputSchema:schema}],nextCursor:""}));
+ assert.equal(tools.length,1);
+});

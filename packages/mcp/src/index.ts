@@ -7,7 +7,10 @@ export interface McpPort {listTools():Promise<readonly RemoteTool[]>;callTool(na
 const pendingSources=new Set<string>();
 export async function connectTransport(transport:Transport,signal?:AbortSignal,timeout=10000):Promise<McpPort>{
  const client=new Client({name:"witflag-code",version:"0.0.1"});
- try{await client.connect(transport,{timeout,signal});}catch(e){await client.close();throw e;}
+ try{await client.connect(transport,{timeout,signal});}catch(error){
+  try{await client.close();}catch{/* Preserve the original connection error. */}
+  throw error;
+ }
  return {
   async listTools(listSignal?:AbortSignal){return listPages(async cursor=>client.listTools(cursor?{cursor}:undefined,{timeout,signal:listSignal}));},
   async callTool(name,args,signal){return client.callTool({name,arguments:args},undefined,{signal,timeout:Math.min(timeout,15000)});},
@@ -53,14 +56,21 @@ export async function listPages(page:(cursor?:string)=>Promise<{tools:readonly R
  let cursor:string|undefined;
  for(let i=0;i<20;i++){
    const result=await page(cursor);
-   for(const t of result.tools){
-     if(names.has(t.name)||tools.length>=500)throw Error("Duplicate or excessive tools");
-     names.add(t.name);
-     tools.push(t);
+   if(!result||typeof result!=="object"||!Array.isArray(result.tools))throw Error("Invalid discovery response");
+   for(const tool of result.tools){
+     if(!tool||typeof tool!=="object"||Array.isArray(tool)||
+        typeof tool.name!=="string"||!/^[a-z][a-z0-9_-]{0,63}$/.test(tool.name)||
+        !tool.inputSchema||typeof tool.inputSchema!=="object"||Array.isArray(tool.inputSchema)||
+        (tool.description!==undefined&&typeof tool.description!=="string")){
+       throw Error("Invalid remote tool definition");
+     }
+     if(names.has(tool.name)||tools.length>=500)throw Error("Duplicate or excessive tools");
+     names.add(tool.name);
+     tools.push(tool);
    }
    cursor=result.nextCursor;
-   if(!cursor)return tools;
-   if(cursor.length>4096||seen.has(cursor))throw Error("Invalid discovery cursor");
+   if(cursor===undefined||cursor===null||cursor==="")return tools;
+   if(typeof cursor!=="string"||cursor.length>4096||seen.has(cursor))throw Error("Invalid discovery cursor");
    seen.add(cursor);
  }
  throw Error("Page limit exceeded");
