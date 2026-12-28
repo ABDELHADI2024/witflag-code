@@ -1,2 +1,72 @@
-import {test} from "node:test";import assert from "node:assert/strict";import {ToolRegistry} from "../../extensions/src/index.ts";import {registerServer} from "../src/index.ts";
-test("allowlisted tools and per-call authorization",async()=>{const r=new ToolRegistry();let calls=0;const s=await registerServer(r,"demo",{listTools:async()=>["read","write"].map(name=>({name,inputSchema:{type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false}})),callTool:async()=>++calls,close:async()=>{}},new Set(["read"]));const signal=new AbortController().signal;assert.equal(r.list().length,1);await assert.rejects(r.call("mcp.demo.read",{id:"a"},async()=>false,signal));await assert.rejects(r.call("mcp.demo.read",{},async()=>true,signal));assert.equal(calls,0);assert.equal(await r.call("mcp.demo.read",{id:"a"},async()=>true,signal),1);await s.disconnect();assert.equal(r.list().length,0);});
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {ToolRegistry} from "../../extensions/src/index.ts";
+import {listPages,registerServer} from "../src/index.ts";
+
+const schema={type:"object",properties:{id:{type:"string"}},required:["id"],additionalProperties:false};
+const port=(tools=[{name:"read",inputSchema:schema}])=>({listTools:async()=>tools,callTool:async()=>({ok:true}),close:async()=>{}});
+
+test("allowlisted tools and per-call authorization",async()=>{
+ const r=new ToolRegistry();let calls=0;
+ const s=await registerServer(r,"demo",{listTools:async()=>["read","write"].map(name=>({name,inputSchema:schema})),callTool:async()=>++calls,close:async()=>{}},new Set(["read"]));
+ const signal=new AbortController().signal;
+ assert.equal(r.list().length,1);
+ await assert.rejects(r.call("mcp.demo.read",{id:"a"},async()=>false,signal));
+ await assert.rejects(r.call("mcp.demo.read",{},async()=>true,signal));
+ assert.equal(calls,0);
+ assert.equal(await r.call("mcp.demo.read",{id:"a"},async()=>true,signal),1);
+ await s.disconnect();assert.equal(r.list().length,0);
+});
+
+test("rejects invalid server identifiers before discovery",async()=>{
+ let discoveries=0;
+ await assert.rejects(registerServer(new ToolRegistry(),"../escape",{...port(),listTools:async()=>{discoveries++;return[];}},new Set()));
+ assert.equal(discoveries,0);
+});
+
+test("rejects duplicate registration without replacing existing tools",async()=>{
+ const registry=new ToolRegistry();
+ const first=await registerServer(registry,"same",port(),new Set(["read"]));
+ await assert.rejects(registerServer(registry,"same",port(),new Set(["read"])),/already registered/);
+ assert.equal(registry.list().length,1);
+ await first.disconnect();
+});
+
+test("rejects duplicate remote tool names across discovery pages",async()=>{
+ await assert.rejects(listPages(async cursor=>cursor
+  ?{tools:[{name:"read",inputSchema:schema}]}
+  :{tools:[{name:"read",inputSchema:schema}],nextCursor:"page-2"}
+ ),/Duplicate or excessive tools/);
+});
+
+test("rejects repeated and oversized discovery cursors",async()=>{
+ await assert.rejects(listPages(async cursor=>cursor
+  ?{tools:[],nextCursor:"same"}
+  :{tools:[],nextCursor:"same"}
+ ),/Invalid discovery cursor/);
+ await assert.rejects(listPages(async()=>({tools:[],nextCursor:"x".repeat(4097)})),/Invalid discovery cursor/);
+});
+
+test("enforces the aggregate remote-tool limit",async()=>{
+ await assert.rejects(listPages(async()=>({tools:Array.from({length:501},(_,i)=>({name:"tool_"+i,inputSchema:schema}))})),/Duplicate or excessive tools/);
+});
+
+test("enforces the discovery page limit",async()=>{
+ let page=0;
+ await assert.rejects(listPages(async()=>({tools:[{name:"tool_"+page++,inputSchema:schema}],nextCursor:"next-"+page})),/Page limit exceeded/);
+ assert.equal(page,20);
+});
+
+test("rejects schemas exceeding the registration budget",async()=>{
+ const registry=new ToolRegistry();
+ await assert.rejects(registerServer(registry,"large",port([{name:"read",inputSchema:{type:"object",description:"x".repeat(17000)}}]),new Set(["read"])));
+ assert.equal(registry.list().length,0);
+});
+
+test("disconnect removes all tools from the server source",async()=>{
+ const registry=new ToolRegistry();
+ const session=await registerServer(registry,"multi",port([{name:"read",inputSchema:schema},{name:"write",inputSchema:schema}]),new Set(["read","write"]));
+ assert.equal(registry.list().length,2);
+ await session.disconnect();
+ assert.equal(registry.list().length,0);
+});
