@@ -30,6 +30,12 @@ jobs:
       - run: node apps/cli/bin/witflag.mjs terminal doctor
       - run: npm install --no-save --ignore-scripts --package-lock=false --no-audit --no-fund esbuild@0.25.12
       - run: node scripts/package-cli.mjs
+      - name: Generate CLI-only CycloneDX SBOM from the distributable manifest
+        working-directory: dist/witflag-cli
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm sbom --sbom-format=cyclonedx > witflag-cli.cdx.json
+          node -e "const fs=require('node:fs');const bom=JSON.parse(fs.readFileSync('witflag-cli.cdx.json','utf8'));if(bom.bomFormat!=='CycloneDX'||!Array.isArray(bom.components)||bom.components.length===0)throw new Error('Invalid or empty CLI SBOM');console.log('CycloneDX components:',bom.components.length)"
       - run: npm pack
         working-directory: dist/witflag-cli
       - shell: bash
@@ -98,6 +104,7 @@ jobs:
             dist/witflag-cli/*.tgz
             dist/witflag-cli/*.sha256
             dist/witflag-cli/archive-contents.txt
+            dist/witflag-cli/witflag-cli.cdx.json
           if-no-files-found: error
           retention-days: 7
   browser-live:
