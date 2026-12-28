@@ -4,6 +4,7 @@ import {Ajv} from "ajv";
 import {ToolRegistry} from "../../extensions/src/index.ts";
 export interface RemoteTool {name:string;description?:string;inputSchema:object}
 export interface McpPort {listTools():Promise<readonly RemoteTool[]>;callTool(name:string,args:Record<string,unknown>,signal:AbortSignal):Promise<unknown>;close():Promise<void>}
+const pendingSources=new Set<string>();
 export async function connectTransport(transport:Transport,signal?:AbortSignal,timeout=10000):Promise<McpPort>{
  const client=new Client({name:"witflag-code",version:"0.0.1"});
  try{await client.connect(transport,{timeout,signal});}catch(e){await client.close();throw e;}
@@ -16,7 +17,8 @@ export async function connectTransport(transport:Transport,signal?:AbortSignal,t
 export async function registerServer(registry:ToolRegistry,id:string,port:McpPort,allowedNames:ReadonlySet<string>){
  if(!/^[a-z][a-z0-9-]{0,31}$/.test(id))throw Error("Invalid server ID");
  const source="mcp."+id;
- if(registry.list().some(t=>t.source===source))throw Error("Server already registered");
+ if(pendingSources.has(source)||registry.list().some(t=>t.source===source))throw Error("Server already registered or registering");
+ pendingSources.add(source);
  try{
   const tools=await port.listTools();
   if(tools.length>100)throw Error("Tool limit exceeded");
@@ -34,6 +36,8 @@ export async function registerServer(registry:ToolRegistry,id:string,port:McpPor
   registry.disable(source);
   try{await port.close();}catch{/* Preserve the registration error. */}
   throw error;
+ }finally{
+  pendingSources.delete(source);
  }
 }
 

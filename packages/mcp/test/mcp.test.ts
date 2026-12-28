@@ -32,6 +32,20 @@ test("rejects duplicate registration without replacing existing tools",async()=>
  await first.disconnect();
 });
 
+test("rejects concurrent registration for the same server before second discovery",async()=>{
+ const registry=new ToolRegistry();let release!:()=>void;let discoveries=0;
+ const gate=new Promise<void>(resolve=>{release=resolve;});
+ const slow={...port(),listTools:async()=>{discoveries++;await gate;return[{name:"read",inputSchema:schema}];}};
+ const first=registerServer(registry,"concurrent",slow,new Set(["read"]));
+ await Promise.resolve();
+ await assert.rejects(registerServer(registry,"concurrent",{...port(),listTools:async()=>{discoveries++;return[{name:"read",inputSchema:schema}];}},new Set(["read"])),/already registered or registering/);
+ assert.equal(discoveries,1);
+ release();
+ const session=await first;
+ assert.equal(registry.list().length,1);
+ await session.disconnect();
+});
+
 test("closes the remote port when registration fails on an invalid schema",async()=>{
  const registry=new ToolRegistry();let closed=0;
  const broken={...port([{name:"read",inputSchema:{type:"not-a-json-schema"}}]),close:async()=>{closed++;}};
