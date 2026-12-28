@@ -106,9 +106,11 @@ function selfTest() {
       }
     }
 
+    // Restore a valid SBOM before isolating the missing-lockfile negative case.
+    writeBom(component);
     fs.writeFileSync(lockfilePath, JSON.stringify({
       lockfileVersion: 3,
-      packages: { '': {}, },
+      packages: { '': {} },
     }));
     let missingLockRejected = false;
     try {
