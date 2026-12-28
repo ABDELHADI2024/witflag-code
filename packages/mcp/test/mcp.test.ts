@@ -32,6 +32,24 @@ test("rejects duplicate registration without replacing existing tools",async()=>
  await first.disconnect();
 });
 
+test("closes the remote port when registration fails on an invalid schema",async()=>{
+ const registry=new ToolRegistry();let closed=0;
+ const broken={...port([{name:"read",inputSchema:{type:"not-a-json-schema"}}]),close:async()=>{closed++;}};
+ await assert.rejects(registerServer(registry,"broken",broken,new Set(["read"])));
+ assert.equal(closed,1);
+ assert.equal(registry.list().length,0);
+});
+
+test("disconnect during authorization prevents the remote call",async()=>{
+ const registry=new ToolRegistry();let calls=0,release!:()=>void;
+ const pending=new Promise<void>(resolve=>{release=resolve;});
+ const session=await registerServer(registry,"race",{...port(),callTool:async()=>{calls++;return true;}},new Set(["read"]));
+ const attempt=registry.call("mcp.race.read",{id:"x"},async()=>{await pending;return true;},new AbortController().signal);
+ await session.disconnect();release();
+ await assert.rejects(attempt,/Tool denied or disabled/);
+ assert.equal(calls,0);
+});
+
 test("rejects duplicate remote tool names across discovery pages",async()=>{
  await assert.rejects(listPages(async cursor=>cursor
   ?{tools:[{name:"read",inputSchema:schema}]}
