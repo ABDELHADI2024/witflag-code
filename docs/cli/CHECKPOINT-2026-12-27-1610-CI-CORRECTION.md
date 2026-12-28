@@ -121,3 +121,17 @@ Branch: main only.
 - Branch read still reports protected=false, required status checks enforcement off; commit metadata remains unsigned. A direct branch-protection endpoint request returned HTTP 403 (resource not accessible by integration), so no additional protection details could be retrieved and no setting was changed.
 - Public npm lookup on 2026-12-27 reports @witflag/cli@0.1.1; source manifest 0.1.2 remains private=true. No publish attempted.
 - PRO-04-H/I remain incomplete; PRO-06 new retry assertion awaits CI; PRO-07 SBOM/licence/provenance/clean-machine acceptance NOT TESTED; PRO-08 API/ACP NOT TESTED; PRO-01/02/03/05 traceability NOT TESTED; macOS deferred. Stable V1.0 remains NO GO.
+
+
+## Automated verification, 2026-12-28 00:06 UTC
+
+- Fresh GitHub commit search confirmed live main HEAD before this documentation update: `e690843e5a919f8e9439366718cd21e4e6fde3cf`. The preceding application commit is `6bf3e1e0368eae3e0b8c243e6225b66ec9ccbec0`.
+- Exact application SHA `6bf3e1e0368eae3e0b8c243e6225b66ec9ccbec0`: CLI workflow `52185673645` completed SUCCESS; Ubuntu job `161373270383`, Windows job `161373270393`, and browser-live job `161373270146` all completed SUCCESS. Type audit workflow `52185673659`, typecheck job `161373269951`, completed SUCCESS.
+- Both Ubuntu and Windows executed `npm test --workspace @witflag/cli`, doctor, terminal doctor, package build, `npm pack`, isolated global install, version/help, workspace listing, and archive checksum. Windows additionally passed npm shims, pseudoconsole first launch, and DPAPI. Linux skipped those Windows-only steps as expected. Browser-live completed its Playwright test successfully.
+- The exact commit diff adds a post-`SQLITE_BUSY` retry on the same session object and asserts the new transcript and metadata. This exact-SHA CI therefore covers the retry assertion. Detailed aggregate TAP counts were not captured in the returned job metadata: NOT TESTED for a numeric total; job conclusions are SUCCESS.
+- No production SQLite code changed in this increment. The result verifies the tested retry path, not power-loss durability, filesystem corruption, or long-duration soak behavior.
+- Open PR inventory was re-read: #19 and #22–#33 remain open, including the stacked Task Agent chain #30/#31/#33. No PR was merged or retargeted; their dependency ordering and maintainer review are preserved.
+- Source manifest `apps/cli/package.json` on main is version `0.1.2`, `private: true`; public npm lookup on 2026-12-28 still reports `@witflag/cli@0.1.1`. No package publication attempted.
+- API/ACP source paths queried at `apps/cli/src/server.mjs` and `apps/cli/src/acp.mjs` returned 404. This does not prove no API/ACP implementation exists elsewhere; repository-wide implementation mapping remains NOT TESTED. PRO-08 is not certified.
+- PRO-04-H/I remain incomplete. The latest documented governance evidence still reports `protected=false` and required status checks enforcement off; direct branch-protection access previously returned HTTP 403. No administrative setting was changed. Commit signatures remain unverified.
+- PRO-07 SBOM, complete transitive license inventory, provenance/signature, and clean-machine acceptance remain NOT TESTED. PRO-01/02/03/05 traceability closure remains NOT TESTED. macOS deferred. Stable V1.0 remains NO GO.
