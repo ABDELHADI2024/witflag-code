@@ -148,7 +148,7 @@ test("rejects malformed discovery pages before exposing remote tools",async()=>{
 });
 
 test("rejects malformed cursors rather than silently ending discovery",async()=>{
- for(const nextCursor of [42,{},[]]){
+ for(const nextCursor of [null,42,{},[]]){
   await assert.rejects(listPages(async()=>({tools:[],nextCursor} as never)),/Invalid discovery cursor/);
  }
 });

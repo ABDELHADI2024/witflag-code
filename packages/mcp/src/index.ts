@@ -69,7 +69,7 @@ export async function listPages(page:(cursor?:string)=>Promise<{tools:readonly R
      tools.push(tool);
    }
    cursor=result.nextCursor;
-   if(cursor===undefined||cursor===null||cursor==="")return tools;
+   if(cursor===undefined||cursor==="")return tools;
    if(typeof cursor!=="string"||cursor.length>4096||seen.has(cursor))throw Error("Invalid discovery cursor");
    seen.add(cursor);
  }
