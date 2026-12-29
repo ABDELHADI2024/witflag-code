@@ -7,6 +7,9 @@ import {providerCatalog} from './provider-catalog.mjs';
 
 function openPrivateDatabase(path){
  try{
+  // NTFS ACL inspection is not implemented. Refuse session storage on Windows
+  // rather than relying on chmod mode bits, which do not prove ACL privacy.
+  if(process.platform==='win32')throw Error('Windows session ACL validation unavailable');
   const absolute=resolve(path);
   const parent=realpathSync.native(dirname(absolute));
   const databasePath=join(parent,basename(absolute));
