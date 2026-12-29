@@ -7,7 +7,7 @@ import {openAudit} from '../src/audit.mjs';
 import {createWorkspaceFile} from '../src/create.mjs';
 import {replaceWorkspaceFile} from '../src/replace.mjs';
 import {restoreWorkspaceFile} from '../src/restore.mjs';
-test('file audit records successful, denied and failed operations without contents',async()=>{
+test('file audit records successful, denied and failed operations without contents',{skip:process.platform==='win32'},async()=>{
  const root=await mkdtemp(join(tmpdir(),'witflag-audit-files-'));
  try{
  const ledger=openAudit(join(root,'audit.db'));

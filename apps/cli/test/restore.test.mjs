@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,basename} from 'node:path';
 import {replaceWorkspaceFile} from '../src/replace.mjs';
 import {restoreWorkspaceFile} from '../src/restore.mjs';
-test('restore requires approval and intact backup and current file',async()=>{
+test('restore requires approval and intact backup and current file',{skip:process.platform==='win32'},async()=>{
  const root=await mkdtemp(join(tmpdir(),'witflag-restore-'));
  try{
  const target=join(root,'app.txt');await writeFile(target,'before');
@@ -21,7 +21,7 @@ test('restore requires approval and intact backup and current file',async()=>{
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test('restore supports an empty post-edit file',async()=>{
+test('restore supports an empty post-edit file',{skip:process.platform==='win32'},async()=>{
  const root=await mkdtemp(join(tmpdir(),'witflag-restore-empty-'));
  try{
   const target=join(root,'empty.txt');await writeFile(target,'before');

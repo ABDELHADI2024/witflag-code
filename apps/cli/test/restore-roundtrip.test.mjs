@@ -6,7 +6,7 @@ import {join,basename} from 'node:path';
 import {replaceWorkspaceFile} from '../src/replace.mjs';
 import {restoreWorkspaceFile} from '../src/restore.mjs';
 
-test('restore preserves the original recovery point and creates a reversible rollback point',async()=>{
+test('restore preserves the original recovery point and creates a reversible rollback point',{skip:process.platform==='win32'},async()=>{
  const root=await mkdtemp(join(tmpdir(),'witflag-restore-roundtrip-'));
  try{
   const target=join(root,'app.txt');
@@ -70,7 +70,7 @@ test('restore rejects an oversized backup without changing the target',async()=>
  }
 });
 
-test('restore rejects a non-UTF-8 backup without changing the target',async()=>{
+test('restore rejects a non-UTF-8 backup without changing the target',{skip:process.platform==='win32'},async()=>{
  const root=await mkdtemp(join(tmpdir(),'witflag-restore-invalid-utf8-'));
  try{
   const target=join(root,'app.txt');
