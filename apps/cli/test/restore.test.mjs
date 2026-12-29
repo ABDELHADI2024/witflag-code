@@ -82,6 +82,17 @@ test('restore rejects traversal backup names and malformed hashes before touchin
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
+test('restore fails closed on Windows until backup ACLs can be verified', {skip:process.platform!=='win32'}, async()=>{
+ const root=await mkdtemp(join(tmpdir(),'witflag-restore-win-acl-'));
+ try{
+  const target=join(root,'app.txt');await writeFile(target,'before');
+  const edit=await replaceWorkspaceFile(root,'app.txt','before','after',{approved:true});
+  await writeFile(target,'after');
+  await assert.rejects(restoreWorkspaceFile(root,'app.txt',basename(edit.backup),edit.beforeHash,edit.afterHash,{approved:true}),/Invalid backup/);
+  assert.equal(await readFile(target,'utf8'),'after');
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
 test('restore rejects group/world-readable backups on POSIX without changing the target',{skip:process.platform==='win32'},async()=>{
  const root=await mkdtemp(join(tmpdir(),'witflag-restore-private-'));
  try{
