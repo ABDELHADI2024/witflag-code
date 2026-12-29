@@ -6,12 +6,14 @@ import {join} from 'node:path';
 import {openSessions} from '../src/sessions.mjs';
 
 import {existsSync} from 'node:fs';
+const sessionTest=(name,fn)=>test(name,{skip:process.platform==='win32'?'Windows session storage remains fail-closed until native NTFS ACL validation is implemented':false},fn);
+
 test('Windows session storage fails closed until native ACL validation exists',{skip:process.platform!=='win32'},()=>{
  const root=join(tmpdir(),'wit-session-acl-denied-'+process.pid),path=join(root,'chat.db');
  assert.throws(()=>openSessions(path),{message:'Invalid session database'});
  assert.equal(existsSync(path),false,'refused session storage must not create a database');
 });
-test('session survives reopening and rejects provider mismatch',async()=>{
+sessionTest('session survives reopening and rejects provider mismatch',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-')),path=join(root,'chat.db');
  let store;
  try{
@@ -23,7 +25,7 @@ test('session survives reopening and rejects provider mismatch',async()=>{
   store.save('one','openai','model',[]);assert.deepEqual(store.load('one','openai','model'),[]);
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
-test('invalid session database files fail with a generic error without raw SQLite details',async()=>{
+sessionTest('invalid session database files fail with a generic error without raw SQLite details',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-invalid-')),path=join(root,'garbage.db');
  try{
   await writeFile(path,'not a sqlite database at all');
@@ -31,7 +33,7 @@ test('invalid session database files fail with a generic error without raw SQLit
   assert.throws(()=>openSessions(root),{message:'Invalid session database'});
  }finally{await rm(root,{recursive:true,force:true});}
 });
-test('sessions accept every catalog provider, reject unknown providers, and list without history',async()=>{
+sessionTest('sessions accept every catalog provider, reject unknown providers, and list without history',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-providers-')),path=join(root,'chat.db');
  let store;
  try{
@@ -51,7 +53,7 @@ test('sessions accept every catalog provider, reject unknown providers, and list
 
 import {DatabaseSync} from 'node:sqlite';
 import {mkdir} from 'node:fs/promises';
-test('v1 migration twice, explicit import, homonymous projects and stale writers',async()=>{
+sessionTest('v1 migration twice, explicit import, homonymous projects and stale writers',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-v2-')),path=join(root,'s.db');
  const a=join(root,'a','app'),b=join(root,'b','app');
  const h=[{role:'user',content:'hello'},{role:'assistant',content:'ok'}];
@@ -84,7 +86,7 @@ test('v1 migration twice, explicit import, homonymous projects and stale writers
  }finally{for(const store of stores)store.close();await rm(root,{recursive:true,force:true});}
 });
 
-test('corrupt persisted history and metadata fail with stable generic errors',async()=>{
+sessionTest('corrupt persisted history and metadata fail with stable generic errors',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-corrupt-')),path=join(root,'chat.db');
  let store;
  try{
@@ -103,7 +105,7 @@ test('corrupt persisted history and metadata fail with stable generic errors',as
 });
 
 
-test('persisted metadata must be a bounded JSON object',async()=>{
+sessionTest('persisted metadata must be a bounded JSON object',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-meta-shape-')),path=join(root,'chat.db');
  let store;
  try{
@@ -130,7 +132,7 @@ test('persisted metadata must be a bounded JSON object',async()=>{
 });
 
 
-test('persisted history must remain a bounded alternating conversation',async()=>{
+sessionTest('persisted history must remain a bounded alternating conversation',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-history-shape-')),path=join(root,'chat.db');
  let store;
  try{
@@ -156,7 +158,7 @@ test('persisted history must remain a bounded alternating conversation',async()=
  }finally{store?.close();await rm(root,{recursive:true,force:true});}
 });
 
-test('session writes reject non-object and oversized metadata before persistence',async()=>{
+sessionTest('session writes reject non-object and oversized metadata before persistence',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-write-meta-')),path=join(root,'chat.db');
  let store;
  try{
@@ -174,7 +176,7 @@ test('session writes reject non-object and oversized metadata before persistence
 });
 
 
-test('stale session writer in a separate Node process cannot overwrite a newer revision',async()=>{
+sessionTest('stale session writer in a separate Node process cannot overwrite a newer revision',async()=>{
  const {spawn}=await import('node:child_process');
  const {access,writeFile}=await import('node:fs/promises');
  const {setTimeout:delay}=await import('node:timers/promises');
@@ -208,7 +210,7 @@ test('stale session writer in a separate Node process cannot overwrite a newer r
      session.save([{role:'user',content:'stale'},{role:'assistant',content:'overwrite'}],{owner:'child'});
      throw Error('Stale process write unexpectedly succeeded');
     }catch(error){
-     if(error.message==='Stale process write unexpectedly succeeded'||!/changed elsewhere/.test(error.message))throw error;
+     if(error.message==='Stale process write unexpectedly succeeded'||!/changed elsewhere/.sessionTest(error.message))throw error;
      console.log('STALE_WRITE_REJECTED');
     }
    }finally{store.close();}
@@ -243,7 +245,7 @@ test('stale session writer in a separate Node process cannot overwrite a newer r
 });
 
 
-test('committed session survives abrupt child-process exit and database reopen',async()=>{
+sessionTest('committed session survives abrupt child-process exit and database reopen',async()=>{
  const {spawn}=await import('node:child_process');
  const root=await mkdtemp(join(tmpdir(),'wit-session-abrupt-exit-'));
  const path=join(root,'chat.db');
@@ -284,7 +286,7 @@ test('committed session survives abrupt child-process exit and database reopen',
  }
 });
 
-test('uncommitted SQLite session update is rolled back after abrupt child-process exit',async()=>{
+sessionTest('uncommitted SQLite session update is rolled back after abrupt child-process exit',async()=>{
  const {spawn}=await import('node:child_process');
  const root=await mkdtemp(join(tmpdir(),'wit-session-uncommitted-exit-'));
  const path=join(root,'chat.db');
