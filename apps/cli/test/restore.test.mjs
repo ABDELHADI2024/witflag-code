@@ -82,8 +82,7 @@ test('restore rejects traversal backup names and malformed hashes before touchin
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test('restore rejects group/world-readable backups on POSIX without changing the target',async()=>{
- if(process.platform==='win32')return;
+test('restore rejects group/world-readable backups on POSIX without changing the target',{skip:process.platform==='win32'},async()=>{
  const root=await mkdtemp(join(tmpdir(),'witflag-restore-private-'));
  try{
   const target=join(root,'app.txt');await writeFile(target,'before');
