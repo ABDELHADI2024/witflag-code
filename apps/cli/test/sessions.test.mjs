@@ -4,6 +4,13 @@ import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openSessions} from '../src/sessions.mjs';
+
+import {existsSync} from 'node:fs';
+test('Windows session storage fails closed until native ACL validation exists',{skip:process.platform!=='win32'},()=>{
+ const root=join(tmpdir(),'wit-session-acl-denied-'+process.pid),path=join(root,'chat.db');
+ assert.throws(()=>openSessions(path),{message:'Invalid session database'});
+ assert.equal(existsSync(path),false,'refused session storage must not create a database');
+});
 test('session survives reopening and rejects provider mismatch',async()=>{
  const root=await mkdtemp(join(tmpdir(),'wit-session-')),path=join(root,'chat.db');
  let store;
