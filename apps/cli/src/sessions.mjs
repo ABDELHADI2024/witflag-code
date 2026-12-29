@@ -1,12 +1,44 @@
-import {realpathSync} from 'node:fs';
+import {realpathSync,closeSync,chmodSync,lstatSync,openSync} from 'node:fs';
+import {resolve,dirname,basename,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {configureDatabase} from '../../../packages/persistence/src/sqlite.ts';
 import {ensureSchema} from '../../../packages/persistence/src/migrate.ts';
 import {providerCatalog} from './provider-catalog.mjs';
+
+function openPrivateDatabase(path){
+ try{
+  const absolute=resolve(path);
+  const parent=realpathSync.native(dirname(absolute));
+  const databasePath=join(parent,basename(absolute));
+  try{
+   const fd=openSync(databasePath,'wx',0o600);
+   try{closeSync(fd);}catch(error){throw error;}
+  }catch(error){
+   if(error.code!=='EEXIST')throw error;
+  }
+  const before=lstatSync(databasePath);
+  if(!before.isFile()||before.nlink!==1||realpathSync.native(databasePath)!==databasePath)throw Error('Unsafe database path');
+  const db=new DatabaseSync(databasePath);
+  try{
+   const after=lstatSync(databasePath);
+   if(!after.isFile()||after.nlink!==1||before.dev!==after.dev||before.ino!==after.ino||realpathSync.native(databasePath)!==databasePath)throw Error('Database path changed while opening');
+   // POSIX mode bits are enforceable here. Windows ACLs are managed by the
+   // operating system and are not represented by chmod's mode bits.
+   if(process.platform!=='win32')chmodSync(databasePath,0o600);
+   return db;
+  }catch(error){
+   db.close();
+   throw error;
+  }
+ }catch{
+  throw Error('Invalid session database');
+ }
+}
+
 export function openSessions(path,workspace){
  const project=workspace===undefined ? "" : realpathSync.native(workspace);
  let db;
- try{db=new DatabaseSync(path);configureDatabase(db);ensureSchema(db,'cli_sessions',2,'CREATE TABLE cli_sessions(id TEXT PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, history TEXT NOT NULL)', [[
+ try{db=openPrivateDatabase(path);configureDatabase(db);ensureSchema(db,'cli_sessions',2,'CREATE TABLE cli_sessions(id TEXT PRIMARY KEY, provider TEXT NOT NULL, model TEXT NOT NULL, history TEXT NOT NULL)', [[
    'ALTER TABLE cli_sessions RENAME TO cli_sessions_v1',
    "CREATE TABLE cli_sessions(project TEXT NOT NULL,id TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,history TEXT NOT NULL,meta TEXT NOT NULL DEFAULT '{}',revision INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(project,id))",
    "INSERT INTO cli_sessions(project,id,provider,model,history) SELECT '',id,provider,model,history FROM cli_sessions_v1",
@@ -16,8 +48,6 @@ export function openSessions(path,workspace){
   if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)||!Object.hasOwn(providerCatalog,provider)||!/^[A-Za-z0-9._:/-]{1,256}$/.test(model)||!Array.isArray(history)||history.length>126||history.length%2||history.some((m,i)=>!m||m.role!==(i%2?'assistant':'user')||typeof m.content!=='string')||Buffer.byteLength(JSON.stringify(history))>4000000)throw Error('Invalid session');
  };
  const parseStoredJson=(value,kind)=>{
-  // Bound persisted input before JSON.parse to prevent oversized corrupt rows
-  // from forcing an unbounded allocation before structural validation.
   if(typeof value!=='string'||Buffer.byteLength(value)>4000000)throw Error('Invalid session '+kind);
   try{return JSON.parse(value);}catch{throw Error('Invalid session '+kind);}
  };
@@ -36,7 +66,6 @@ export function openSessions(path,workspace){
    validate(id,provider,model,history);
    return {history,meta:parseMeta(row.meta),revision:row.revision};
  }
- // A single SQLite statement commits the transcript and its checkpoint together.
  function write(id,provider,model,history,meta,revision){
    validate(id,provider,model,history);
    if(!meta||typeof meta!=='object'||Array.isArray(meta))throw Error('Invalid session metadata');
