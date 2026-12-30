@@ -53,27 +53,27 @@ let passed = false;
 let testKey = '';
 try {
   await waitFor(() => output.includes('Select provider'), 'provider picker');
-  terminal.write('nvidia\r');
+  terminal.write('nvidia\\r');
   await waitFor(() => output.includes('No API key stored for nvidia yet'), 'masked login prompt');
   output = '';
-  terminal.write('\x1b');
+  terminal.write('\\x1b');
   await waitFor(() => output.includes('Login cancelled'), 'return to the prompt');
-  terminal.write('/login nvidia\r');
+  terminal.write('/login nvidia\\r');
   await waitFor(() => output.includes('Enter the API key for nvidia'), 'explicit login');
   testKey = 'nvapi-' + randomBytes(6).toString('hex');
   for (const character of testKey) {
     terminal.write(character);
     await delay(60);
   }
-  terminal.write('\r');
+  terminal.write('\\r');
   await waitFor(() => output.includes('Credential stored for nvidia') || output.includes('Invalid credential'), 'vault response');
   assert.ok(!output.includes('Invalid credential'), 'The installed TUI did not store the test value');
-  assert.ok(!output.includes(key), 'The disposable value appeared in the terminal');
+  assert.ok(!output.includes(testKey), 'The disposable value appeared in the terminal');
   // After storing the key the interface discovers models automatically.
   await waitFor(() => output.includes('Select model') || output.includes('Model discovery'), 'automatic model discovery');
-  terminal.write('\x1b');
+  terminal.write('\\x1b');
   await delay(300);
-  terminal.write('/exit\r');
+  terminal.write('/exit\\r');
   await waitFor(() => exit !== undefined, 'exit');
   assert.equal(exit.exitCode, 0);
   passed = true;
