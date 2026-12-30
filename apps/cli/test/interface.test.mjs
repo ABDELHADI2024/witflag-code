@@ -743,7 +743,7 @@ test('Build gates browser and MCP independently and refuses both before executio
   } finally { input.end(); await run; }
 });
 
-test('restart restores plan, interrupted work and selected save target without replay', async () => {
+test('restart restores plan, interrupted work and selected save target without replay', {skip:process.platform==='win32'?'Windows session storage remains fail-closed until native NTFS ACL validation is implemented':false}, async () => {
   const {openSessions} = await import('../src/sessions.mjs');
   const {mkdtemp,rm} = await import('node:fs/promises');
   const {join} = await import('node:path');
