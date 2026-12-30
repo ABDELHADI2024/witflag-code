@@ -50,6 +50,7 @@ const watchdog = setTimeout(() => {
 }, 105_000);
 
 let passed = false;
+let testKey = '';
 try {
   await waitFor(() => output.includes('Select provider'), 'provider picker');
   terminal.write('nvidia\r');
@@ -59,8 +60,8 @@ try {
   await waitFor(() => output.includes('Login cancelled'), 'return to the prompt');
   terminal.write('/login nvidia\r');
   await waitFor(() => output.includes('Enter the API key for nvidia'), 'explicit login');
-  const key = 'nvapi-' + randomBytes(6).toString('hex');
-  for (const character of key) {
+  testKey = 'nvapi-' + randomBytes(6).toString('hex');
+  for (const character of testKey) {
     terminal.write(character);
     await delay(60);
   }
@@ -78,6 +79,8 @@ try {
   passed = true;
 } catch (error) {
   console.error(error.message);
+  const diagnostic = testKey ? output.replaceAll(testKey, '[REDACTED]') : output;
+  console.error('Sanitized ConPTY tail:', diagnostic.slice(-12000));
 } finally {
   if (exit) rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   else terminal.kill();
