@@ -2,10 +2,10 @@ name: WITFLAG CLI
 on:
   push:
     branches: [main, feat/witflag-cli]
-    paths: ['apps/cli/**', 'packages/**', 'scripts/**', 'package*.json', '.github/workflows/witflag-cli.yml']
+    paths: ['apps/cli/**', 'packages/**', 'scripts/**', 'package*.json', 'docs/cli/**', '.github/workflows/witflag-cli.yml']
   workflow_dispatch:
   pull_request:
-    paths: ['apps/cli/**', 'packages/**', 'scripts/**', 'package.json', 'package-lock.json', '.github/workflows/witflag-cli.yml']
+    paths: ['apps/cli/**', 'packages/**', 'scripts/**', 'package.json', 'package-lock.json', 'docs/cli/**', '.github/workflows/witflag-cli.yml']
 concurrency:
   group: witflag-cli-${{ github.ref }}
   cancel-in-progress: false
