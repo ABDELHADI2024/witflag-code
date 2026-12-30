@@ -2,10 +2,15 @@ name: WITFLAG CLI type audit
 on:
   push:
     branches: [main, feat/witflag-cli]
-    paths: ['apps/cli/**', 'packages/**', 'package*.json', 'tsconfig.cli.json', '.github/workflows/witflag-cli-types.yml']
+    paths: ['apps/cli/**', 'packages/**', 'package*.json', 'tsconfig.cli.json', 'docs/cli/**', '.github/workflows/witflag-cli-types.yml']
+  pull_request:
+    paths: ['apps/cli/**', 'packages/**', 'package*.json', 'tsconfig.cli.json', 'docs/cli/**', '.github/workflows/witflag-cli-types.yml']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: witflag-cli-types-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   typecheck:
     runs-on: ubuntu-latest
