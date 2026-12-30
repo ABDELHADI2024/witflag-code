@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {openSessions} from '../src/sessions.mjs';
 
-test('session writer waits for a short SQLite BEGIN IMMEDIATE lock and commits within busy_timeout', async () => {
+test('session writer waits for a short SQLite BEGIN IMMEDIATE lock and commits within busy_timeout', {skip: process.platform === 'win32' ? 'Session database remains fail-closed until native NTFS ACL validation is implemented' : false}, async () => {
   const root = await mkdtemp(join(tmpdir(), 'wit-session-contention-'));
   const path = join(root, 'sessions.db');
   const ready = join(root, 'lock-ready');

@@ -210,7 +210,7 @@ sessionTest('stale session writer in a separate Node process cannot overwrite a 
      session.save([{role:'user',content:'stale'},{role:'assistant',content:'overwrite'}],{owner:'child'});
      throw Error('Stale process write unexpectedly succeeded');
     }catch(error){
-     if(error.message==='Stale process write unexpectedly succeeded'||!/changed elsewhere/.sessionTest(error.message))throw error;
+     if(error.message==='Stale process write unexpectedly succeeded'||!/changed elsewhere/.test(error.message))throw error;
      console.log('STALE_WRITE_REJECTED');
     }
    }finally{store.close();}
